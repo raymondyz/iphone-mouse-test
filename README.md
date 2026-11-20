@@ -21,6 +21,8 @@ On first run, macOS asks for Accessibility access for the app you ran it from: T
 
 The receiver prints the Mac's IP addresses. It listens on UDP port 9876; use `swift run -c release phone-mouse-receiver --port 9000` to change that.
 
+To check the receiver without the phone, run `python3 mac/tools/fake_phone.py` in a second terminal. It sends the same packets the phone does, and the cursor should trace two circles.
+
 ## Run the iPhone app
 
 1. Open `ios/PhoneMouse.xcodeproj` in Xcode.
