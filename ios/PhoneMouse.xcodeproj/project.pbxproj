@@ -1,258 +1,258 @@
 // !$*UTF8*$!
 {
-  archiveVersion = 1;
-  classes = {
-  };
-  objectVersion = 77;
-  objects = {
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
 
 /* Begin PBXFileReference section */
-    4D5E00000000000000000001 /* PhoneMouse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoneMouse.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D5E00000000000000000001 /* PhoneMouse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoneMouse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-    4D5E00000000000000000002 /* PhoneMouse */ = {
-      isa = PBXFileSystemSynchronizedRootGroup;
-      path = PhoneMouse;
-      sourceTree = "<group>";
-    };
+		4D5E00000000000000000002 /* PhoneMouse */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PhoneMouse;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-    4D5E00000000000000000003 /* Frameworks */ = {
-      isa = PBXFrameworksBuildPhase;
-      buildActionMask = 2147483647;
-      files = (
-      );
-      runOnlyForDeploymentPostprocessing = 0;
-    };
+		4D5E00000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-    4D5E00000000000000000004 = {
-      isa = PBXGroup;
-      children = (
-        4D5E00000000000000000002 /* PhoneMouse */,
-        4D5E00000000000000000005 /* Products */,
-      );
-      sourceTree = "<group>";
-    };
-    4D5E00000000000000000005 /* Products */ = {
-      isa = PBXGroup;
-      children = (
-        4D5E00000000000000000001 /* PhoneMouse.app */,
-      );
-      name = Products;
-      sourceTree = "<group>";
-    };
+		4D5E00000000000000000004 = {
+			isa = PBXGroup;
+			children = (
+				4D5E00000000000000000002 /* PhoneMouse */,
+				4D5E00000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4D5E00000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4D5E00000000000000000001 /* PhoneMouse.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-    4D5E00000000000000000006 /* PhoneMouse */ = {
-      isa = PBXNativeTarget;
-      buildConfigurationList = 4D5E00000000000000000007 /* Build configuration list for PBXNativeTarget "PhoneMouse" */;
-      buildPhases = (
-        4D5E00000000000000000008 /* Sources */,
-        4D5E00000000000000000003 /* Frameworks */,
-        4D5E00000000000000000009 /* Resources */,
-      );
-      buildRules = (
-      );
-      dependencies = (
-      );
-      fileSystemSynchronizedGroups = (
-        4D5E00000000000000000002 /* PhoneMouse */,
-      );
-      name = PhoneMouse;
-      packageProductDependencies = (
-      );
-      productName = PhoneMouse;
-      productReference = 4D5E00000000000000000001 /* PhoneMouse.app */;
-      productType = "com.apple.product-type.application";
-    };
+		4D5E00000000000000000006 /* PhoneMouse */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D5E00000000000000000007 /* Build configuration list for PBXNativeTarget "PhoneMouse" */;
+			buildPhases = (
+				4D5E00000000000000000008 /* Sources */,
+				4D5E00000000000000000003 /* Frameworks */,
+				4D5E00000000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4D5E00000000000000000002 /* PhoneMouse */,
+			);
+			name = PhoneMouse;
+			packageProductDependencies = (
+			);
+			productName = PhoneMouse;
+			productReference = 4D5E00000000000000000001 /* PhoneMouse.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-    4D5E0000000000000000000A /* Project object */ = {
-      isa = PBXProject;
-      attributes = {
-        BuildIndependentTargetsInParallel = 1;
-        LastSwiftUpdateCheck = 2600;
-        LastUpgradeCheck = 2600;
-        TargetAttributes = {
-          4D5E00000000000000000006 = {
-            CreatedOnToolsVersion = 26.0;
-          };
-        };
-      };
-      buildConfigurationList = 4D5E0000000000000000000B /* Build configuration list for PBXProject "PhoneMouse" */;
-      developmentRegion = en;
-      hasScannedForEncodings = 0;
-      knownRegions = (
-        en,
-        Base,
-      );
-      mainGroup = 4D5E00000000000000000004;
-      minimizedProjectReferenceProxies = 1;
-      preferredProjectObjectVersion = 77;
-      productRefGroup = 4D5E00000000000000000005 /* Products */;
-      projectDirPath = "";
-      projectRoot = "";
-      targets = (
-        4D5E00000000000000000006 /* PhoneMouse */,
-      );
-    };
+		4D5E0000000000000000000A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					4D5E00000000000000000006 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = 4D5E0000000000000000000B /* Build configuration list for PBXProject "PhoneMouse" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4D5E00000000000000000004;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4D5E00000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4D5E00000000000000000006 /* PhoneMouse */,
+			);
+		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-    4D5E00000000000000000009 /* Resources */ = {
-      isa = PBXResourcesBuildPhase;
-      buildActionMask = 2147483647;
-      files = (
-      );
-      runOnlyForDeploymentPostprocessing = 0;
-    };
+		4D5E00000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-    4D5E00000000000000000008 /* Sources */ = {
-      isa = PBXSourcesBuildPhase;
-      buildActionMask = 2147483647;
-      files = (
-      );
-      runOnlyForDeploymentPostprocessing = 0;
-    };
+		4D5E00000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-    4D5E0000000000000000000C /* Debug */ = {
-      isa = XCBuildConfiguration;
-      buildSettings = {
-        ALWAYS_SEARCH_USER_PATHS = NO;
-        CLANG_ENABLE_MODULES = YES;
-        CLANG_ENABLE_OBJC_ARC = YES;
-        COPY_PHASE_STRIP = NO;
-        DEBUG_INFORMATION_FORMAT = dwarf;
-        ENABLE_STRICT_OBJC_MSGSEND = YES;
-        ENABLE_TESTABILITY = YES;
-        ENABLE_USER_SCRIPT_SANDBOXING = YES;
-        GCC_C_LANGUAGE_STANDARD = gnu17;
-        GCC_DYNAMIC_NO_PIC = NO;
-        GCC_OPTIMIZATION_LEVEL = 0;
-        GCC_PREPROCESSOR_DEFINITIONS = (
-          "DEBUG=1",
-          "$(inherited)",
-        );
-        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        ONLY_ACTIVE_ARCH = YES;
-        SDKROOT = iphoneos;
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-      };
-      name = Debug;
-    };
-    4D5E0000000000000000000D /* Release */ = {
-      isa = XCBuildConfiguration;
-      buildSettings = {
-        ALWAYS_SEARCH_USER_PATHS = NO;
-        CLANG_ENABLE_MODULES = YES;
-        CLANG_ENABLE_OBJC_ARC = YES;
-        COPY_PHASE_STRIP = NO;
-        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-        ENABLE_NS_ASSERTIONS = NO;
-        ENABLE_STRICT_OBJC_MSGSEND = YES;
-        ENABLE_USER_SCRIPT_SANDBOXING = YES;
-        GCC_C_LANGUAGE_STANDARD = gnu17;
-        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        SDKROOT = iphoneos;
-        SWIFT_COMPILATION_MODE = wholemodule;
-        VALIDATE_PRODUCT = YES;
-      };
-      name = Release;
-    };
-    4D5E0000000000000000000E /* Debug */ = {
-      isa = XCBuildConfiguration;
-      buildSettings = {
-        CODE_SIGN_STYLE = Automatic;
-        CURRENT_PROJECT_VERSION = 1;
-        DEVELOPMENT_TEAM = "";
-        ENABLE_PREVIEWS = YES;
-        GENERATE_INFOPLIST_FILE = YES;
-        INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
-        INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-        INFOPLIST_KEY_UIRequiresFullScreen = YES;
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-        LD_RUNPATH_SEARCH_PATHS = (
-          "$(inherited)",
-          "@executable_path/Frameworks",
-        );
-        MARKETING_VERSION = 0.1;
-        PRODUCT_BUNDLE_IDENTIFIER = com.raymond.PhoneMouse;
-        PRODUCT_NAME = "$(TARGET_NAME)";
-        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-        SUPPORTS_MACCATALYST = NO;
-        SWIFT_OPTIMIZATION_LEVEL = "-O";
-        SWIFT_VERSION = 5.0;
-        TARGETED_DEVICE_FAMILY = 1;
-      };
-      name = Debug;
-    };
-    4D5E0000000000000000000F /* Release */ = {
-      isa = XCBuildConfiguration;
-      buildSettings = {
-        CODE_SIGN_STYLE = Automatic;
-        CURRENT_PROJECT_VERSION = 1;
-        DEVELOPMENT_TEAM = "";
-        ENABLE_PREVIEWS = YES;
-        GENERATE_INFOPLIST_FILE = YES;
-        INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
-        INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-        INFOPLIST_KEY_UIRequiresFullScreen = YES;
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-        LD_RUNPATH_SEARCH_PATHS = (
-          "$(inherited)",
-          "@executable_path/Frameworks",
-        );
-        MARKETING_VERSION = 0.1;
-        PRODUCT_BUNDLE_IDENTIFIER = com.raymond.PhoneMouse;
-        PRODUCT_NAME = "$(TARGET_NAME)";
-        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-        SUPPORTS_MACCATALYST = NO;
-        SWIFT_VERSION = 5.0;
-        TARGETED_DEVICE_FAMILY = 1;
-      };
-      name = Release;
-    };
+		4D5E0000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		4D5E0000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4D5E0000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NAU629HBLR;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.raymond.PhoneMouse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		4D5E0000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NAU629HBLR;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.raymond.PhoneMouse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-    4D5E00000000000000000007 /* Build configuration list for PBXNativeTarget "PhoneMouse" */ = {
-      isa = XCConfigurationList;
-      buildConfigurations = (
-        4D5E0000000000000000000E /* Debug */,
-        4D5E0000000000000000000F /* Release */,
-      );
-      defaultConfigurationIsVisible = 0;
-      defaultConfigurationName = Release;
-    };
-    4D5E0000000000000000000B /* Build configuration list for PBXProject "PhoneMouse" */ = {
-      isa = XCConfigurationList;
-      buildConfigurations = (
-        4D5E0000000000000000000C /* Debug */,
-        4D5E0000000000000000000D /* Release */,
-      );
-      defaultConfigurationIsVisible = 0;
-      defaultConfigurationName = Release;
-    };
+		4D5E00000000000000000007 /* Build configuration list for PBXNativeTarget "PhoneMouse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D5E0000000000000000000E /* Debug */,
+				4D5E0000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D5E0000000000000000000B /* Build configuration list for PBXProject "PhoneMouse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D5E0000000000000000000C /* Debug */,
+				4D5E0000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
-  };
-  rootObject = 4D5E0000000000000000000A /* Project object */;
+	};
+	rootObject = 4D5E0000000000000000000A /* Project object */;
 }
