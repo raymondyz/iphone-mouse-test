@@ -1,8 +1,6 @@
 import SwiftUI
 
 enum Layout {
-  /// Top share of the screen that holds the L and R buttons.
-  static let buttonFraction: CGFloat = 0.35
   /// Half-width of the strip between the buttons, as a share of screen width.
   static let gapFraction: CGFloat = 0.06
 }
@@ -13,7 +11,8 @@ struct ContentView: View {
 
   var body: some View {
     GeometryReader { geometry in
-      let buttonHeight = geometry.size.height * Layout.buttonFraction
+      let buttonFraction = CGFloat(model.settings.buttonAreaFraction)
+      let buttonHeight = geometry.size.height * buttonFraction
       let gap = geometry.size.width * Layout.gapFraction
 
       ZStack(alignment: .top) {
@@ -27,9 +26,14 @@ struct ContentView: View {
           PalmArea(model: model)
         }
 
-        TouchSurface(buttonAreaFraction: Layout.buttonFraction, gapFraction: Layout.gapFraction) { button, down in
-          model.setButton(button, down: down)
-        }
+        TouchSurface(
+          buttonAreaFraction: buttonFraction,
+          gapFraction: Layout.gapFraction,
+          maxFingerRadius: CGFloat(model.settings.maxFingerRadius),
+          showTouches: model.settings.showTouches,
+          onButton: { button, down in model.setButton(button, down: down) },
+          onStats: { stats in model.updateTouchStats(stats) }
+        )
 
         VStack(spacing: 20) {
           IconButton(systemName: "gearshape") { showSettings = true }
@@ -141,6 +145,7 @@ private struct StatsPanel: View {
   var body: some View {
     let snapshot = model.snapshot
     let info = model.cameraInfo
+    let touches = model.touchStats
     VStack(alignment: .leading, spacing: 3) {
       Text(snapshot.state.rawValue.uppercased())
         .font(.system(size: 15, weight: .bold, design: .monospaced))
@@ -150,6 +155,8 @@ private struct StatsPanel: View {
       line("light \(Int(snapshot.brightness)) / \(Int(snapshot.baseBrightness))")
       line("sharp \(format(Double(snapshot.sharpness), 3)) / \(format(Double(snapshot.baseSharpness), 3))")
       line("lens \(format(Double(snapshot.lensPosition)))  \(thermalLabel(snapshot.thermal))")
+      line("touches \(touches.active)  palm \(touches.ignored)  cancelled \(touches.cancelled)")
+      line("finger \(Int(touches.lastFingerRadius.rounded())) / \(Int(model.settings.maxFingerRadius.rounded())) pt")
       line("\(info.name) \(info.width)×\(info.height) @ \(Int(info.fps.rounded()))")
       line(snapshot.linkStatus)
       if let error = model.errorMessage {

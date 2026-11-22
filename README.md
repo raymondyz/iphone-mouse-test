@@ -39,8 +39,9 @@ If the network blocks traffic between devices, as campus Wi-Fi often does, turn 
 
 Hold the phone face up with its top pointing away from you.
 
-- **Top left / top right:** left and right buttons. Holding a zone and moving drags.
-- **Everything below:** palm rest, ignored. It shows a dot that follows the tracked motion, a readout, and what the tracker sees.
+- **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags.
+- **Everything below:** palm rest. Touches there never click, and neither does any contact bigger than a fingertip, anywhere on the screen. It shows a dot that follows the tracked motion, a readout, and what the tracker sees.
+- **Touch circles:** green touches click, gray ones are ignored as palm, and red ones were too big. Settings › Buttons sets the button area, the largest touch that still counts as a finger, and turns the circles off.
 - **Gear:** settings. **Target icon:** recenter the dot.
 
 The readout, top to bottom:

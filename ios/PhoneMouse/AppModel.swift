@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
   @Published private(set) var snapshot = EngineSnapshot()
   @Published private(set) var cameraInfo = CameraInfo()
   @Published private(set) var buttons: Set<MouseButton> = []
+  @Published private(set) var touchStats = TouchStats()
   /// Recent dot positions in phone points, relative to the canvas center.
   @Published private(set) var trail: [CGPoint] = []
   @Published private(set) var errorMessage: String?
@@ -49,6 +50,12 @@ final class AppModel: ObservableObject {
       buttons.remove(button)
     }
     engine.setButton(button, down: down)
+  }
+
+  func updateTouchStats(_ stats: TouchStats) {
+    if stats != touchStats {
+      touchStats = stats
+    }
   }
 
   func resetTrail() {

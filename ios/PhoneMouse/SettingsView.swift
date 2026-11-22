@@ -55,6 +55,16 @@ struct SettingsView: View {
         }
 
         Section {
+          SliderRow(title: "Button area", value: $model.settings.buttonAreaFraction, range: 0.25...0.7) { "top \(Int(($0 * 100).rounded()))%" }
+          SliderRow(title: "Max finger size", value: $model.settings.maxFingerRadius, range: 15...100) { "\(Int($0.rounded())) pt" }
+          Toggle("Show touches", isOn: $model.settings.showTouches)
+        } header: {
+          Text("Buttons")
+        } footer: {
+          Text("Only fingertip-sized touches that start in the button area click. Anything below it, and any contact bigger than the max finger size, is ignored as palm. Show touches circles each touch: green clicks, gray is ignored, red was too big.")
+        }
+
+        Section {
           SliderRow(title: "Region of frame", value: $model.settings.regionFraction, range: 0.3...1) { String(format: "%.2f", $0) }
           SliderRow(title: "Confidence cutoff", value: $model.settings.confidenceThreshold, range: 0.05...0.5) { String(format: "%.3f", $0) }
           SliderRow(title: "Deadband", value: $model.settings.deadband, range: 0...0.5) { String(format: "%.2f px", $0) }

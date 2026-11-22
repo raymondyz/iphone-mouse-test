@@ -41,6 +41,14 @@ struct Settings: Codable, Equatable {
   /// Same for sharpness.
   var liftSharpnessRatio = 0.5
 
+  // Buttons
+  /// Top share of the screen that holds the L and R buttons. Touches that start below it never click.
+  var buttonAreaFraction = 0.5
+  /// Contacts with a larger radius than this, in points, count as palm anywhere on the screen.
+  var maxFingerRadius = 45.0
+  /// Draw a circle under every touch, colored by how it was classified.
+  var showTouches = true
+
   // Cursor
   /// Cursor points per tracker pixel.
   var gain = 2.0
@@ -55,9 +63,22 @@ struct Settings: Codable, Equatable {
   private static let key = "settings.v1"
 
   static func load() -> Settings {
+    guard let data = UserDefaults.standard.data(forKey: key) else { return Settings() }
+    if let settings = try? JSONDecoder().decode(Settings.self, from: data) {
+      return settings
+    }
+    // Saved by a build with fewer settings: keep the saved values and fill the new ones with defaults.
     guard
-      let data = UserDefaults.standard.data(forKey: key),
-      let settings = try? JSONDecoder().decode(Settings.self, from: data)
+      let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let defaultData = try? JSONEncoder().encode(Settings()),
+      var merged = try? JSONSerialization.jsonObject(with: defaultData) as? [String: Any]
+    else {
+      return Settings()
+    }
+    merged.merge(saved) { _, savedValue in savedValue }
+    guard
+      let mergedData = try? JSONSerialization.data(withJSONObject: merged),
+      let settings = try? JSONDecoder().decode(Settings.self, from: mergedData)
     else {
       return Settings()
     }
