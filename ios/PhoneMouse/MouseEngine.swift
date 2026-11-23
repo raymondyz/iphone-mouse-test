@@ -5,6 +5,7 @@ import UIKit
 enum MouseButton: Int, Hashable {
   case left = 0
   case right = 1
+  case middle = 2
 }
 
 enum TrackState: String {
@@ -79,7 +80,12 @@ final class MouseEngine {
   private let lock = NSLock()
   private var settings = Settings()
   private var buttons: UInt8 = 0
-  private var lastTouchDown: CFTimeInterval = 0
+  /// Last button press or wheel touch. The cursor holds still for `freezeMillis` after it.
+  private var lastTouch: CFTimeInterval = 0
+  /// Wheel travel short of a whole notch, in notches.
+  private var scrollRemainder = 0.0
+  /// Notches scrolled since launch, wrapping, for the Wi-Fi packet.
+  private var scrollTotal: Int16 = 0
   private var positionX = 0.0
   private var positionY = 0.0
   private var seq: UInt32 = 0
@@ -172,7 +178,7 @@ final class MouseEngine {
     let (packet, transport) = lock.withLock { () -> (MousePacket, Transport) in
       if down {
         buttons |= bit
-        lastTouchDown = CACurrentMediaTime()
+        lastTouch = CACurrentMediaTime()
       } else {
         buttons &= ~bit
       }
@@ -181,6 +187,35 @@ final class MouseEngine {
     switch transport {
     case .bluetooth:
       bluetooth.setButtons(packet.buttons)
+    case .wifi:
+      sender.send(packet.encode())
+    }
+  }
+
+  /// A swipe along the scroll wheel, in points, positive when the finger moves toward the top of
+  /// the screen, like rolling a wheel away from you. Zero means a finger just landed on the wheel.
+  /// Either way the cursor holds still for a moment, as after a button press, so the swipe's push
+  /// on the phone doesn't nudge it.
+  func scroll(points: Double) {
+    let (notches, packet, transport) = lock.withLock { () -> (Int, MousePacket?, Transport) in
+      lastTouch = CACurrentMediaTime()
+      let delta = (settings.invertScroll ? -points : points) / max(settings.scrollPointsPerNotch, 1)
+      // Start from zero on a new touch or a change of direction, so turning back takes a whole
+      // notch instead of unwinding the leftover, and a trembling finger can't tick back and forth.
+      if delta == 0 || (delta > 0) != (scrollRemainder > 0) {
+        scrollRemainder = 0
+      }
+      scrollRemainder += delta
+      let notches = Int(scrollRemainder.rounded(.towardZero))
+      guard notches != 0 else { return (0, nil, settings.transport) }
+      scrollRemainder -= Double(notches)
+      scrollTotal &+= Int16(truncatingIfNeeded: notches)
+      return (notches, makePacketLocked(), settings.transport)
+    }
+    guard let packet else { return }
+    switch transport {
+    case .bluetooth:
+      bluetooth.scroll(notches)
     case .wifi:
       sender.send(packet.encode())
     }
@@ -227,13 +262,13 @@ final class MouseEngine {
 
   private func handleFrame(_ pixelBuffer: CVPixelBuffer, _ time: CMTime) {
     let start = CACurrentMediaTime()
-    let (s, touchDown, recalibrate, calibrateRotation, resetScale) = lock.withLock {
+    let (s, touchTime, recalibrate, calibrateRotation, resetScale) = lock.withLock {
       () -> (Settings, CFTimeInterval, Bool, Bool, Bool) in
       let requests = (recalibrateRequested, rotationCalibrationRequested, scaleResetRequested)
       recalibrateRequested = false
       rotationCalibrationRequested = false
       scaleResetRequested = false
-      return (settings, lastTouchDown, requests.0, requests.1, requests.2)
+      return (settings, lastTouch, requests.0, requests.1, requests.2)
     }
     if resetScale {
       inertial.resetScale()
@@ -294,7 +329,7 @@ final class MouseEngine {
       rekey()
     }
 
-    let frozen = start - touchDown < s.freezeMillis / 1000
+    let frozen = start - touchTime < s.freezeMillis / 1000
     if frozen {
       moveX = 0
       moveY = 0
@@ -438,7 +473,7 @@ final class MouseEngine {
 
   private func makePacketLocked() -> MousePacket {
     seq &+= 1
-    return MousePacket(buttons: buttons, session: session, seq: seq, x: positionX, y: positionY)
+    return MousePacket(buttons: buttons, scroll: scrollTotal, session: session, seq: seq, x: positionX, y: positionY)
   }
 
   private func publishIfDue(_ now: CFTimeInterval, frame: FrameSampler.Frame, state: TrackState, peak: Float, settings s: Settings) {

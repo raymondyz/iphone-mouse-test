@@ -14,8 +14,8 @@ import struct
 import sys
 import time
 
-# Same layout as ios/PhoneMouse/Packet.swift: magic, version, buttons, reserved, session, seq, x, y.
-FORMAT = '<IBBHIIdd'
+# Same layout as ios/PhoneMouse/Packet.swift: magic, version, buttons, scroll, session, seq, x, y.
+FORMAT = '<IBBhIIdd'
 MAGIC = 0x504D5345
 VERSION = 1
 

@@ -1,8 +1,12 @@
 import SwiftUI
 
 enum Layout {
-  /// Half-width of the strip between the buttons, as a share of screen width.
-  static let gapFraction: CGFloat = 0.06
+  static let iconSize: CGFloat = 40
+  static let iconSpacing: CGFloat = 20
+  static let iconsTop: CGFloat = 16
+  /// The settings and recenter icons sit at the top of the strip between L and R; the scroll
+  /// wheel fills the rest of it.
+  static let wheelTop = iconsTop + iconSize * 2 + iconSpacing + 8
 }
 
 struct ContentView: View {
@@ -13,13 +17,16 @@ struct ContentView: View {
     GeometryReader { geometry in
       let buttonFraction = CGFloat(model.settings.buttonAreaFraction)
       let buttonHeight = geometry.size.height * buttonFraction
-      let gap = geometry.size.width * Layout.gapFraction
+      let wheelFraction = CGFloat(model.settings.wheelWidthFraction)
+      let wheelWidth = geometry.size.width * wheelFraction
 
       ZStack(alignment: .top) {
         VStack(spacing: 0) {
           HStack(spacing: 0) {
             ButtonZone(label: "L", pressed: model.buttons.contains(.left))
-            Color.clear.frame(width: gap * 2)
+            WheelZone(pressed: model.buttons.contains(.middle), scrolling: model.touchStats.scrolling)
+              .padding(.top, Layout.wheelTop)
+              .frame(width: wheelWidth)
             ButtonZone(label: "R", pressed: model.buttons.contains(.right))
           }
           .frame(height: buttonHeight)
@@ -28,19 +35,21 @@ struct ContentView: View {
 
         TouchSurface(
           buttonAreaFraction: buttonFraction,
-          gapFraction: Layout.gapFraction,
+          wheelWidthFraction: wheelFraction,
+          wheelTop: Layout.wheelTop,
           maxFingerRadius: CGFloat(model.settings.maxFingerRadius),
           showTouches: model.settings.showTouches,
           onButton: { button, down in model.setButton(button, down: down) },
+          onScroll: { points in model.scroll(points) },
           onStats: { stats in model.updateTouchStats(stats) }
         )
 
-        VStack(spacing: 20) {
+        VStack(spacing: Layout.iconSpacing) {
           IconButton(systemName: "gearshape") { showSettings = true }
           IconButton(systemName: "scope") { model.resetTrail() }
         }
-        .frame(width: gap * 2)
-        .padding(.top, 16)
+        .frame(width: wheelWidth)
+        .padding(.top, Layout.iconsTop)
       }
     }
     .background(Color.black)
@@ -74,6 +83,28 @@ private struct ButtonZone: View {
   }
 }
 
+/// The strip between L and R: tap to middle-click, swipe to scroll.
+private struct WheelZone: View {
+  let pressed: Bool
+  let scrolling: Bool
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: 14)
+      .fill(pressed ? Color.accentColor.opacity(0.6) : Color.white.opacity(scrolling ? 0.18 : 0.08))
+      .overlay(
+        // Ridges, so it reads as a wheel.
+        VStack(spacing: 8) {
+          ForEach(0..<7, id: \.self) { _ in
+            Capsule()
+              .fill(Color.white.opacity(0.3))
+              .frame(width: 18, height: 2)
+          }
+        }
+      )
+      .padding(.vertical, 6)
+  }
+}
+
 private struct IconButton: View {
   let systemName: String
   let action: () -> Void
@@ -83,7 +114,7 @@ private struct IconButton: View {
       Image(systemName: systemName)
         .font(.system(size: 20))
         .foregroundStyle(.white.opacity(0.7))
-        .frame(width: 40, height: 40)
+        .frame(width: Layout.iconSize, height: Layout.iconSize)
         .contentShape(Rectangle())
     }
   }

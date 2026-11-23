@@ -14,6 +14,7 @@ final class CursorDriver {
   private static let buttonSpecs = [
     ButtonSpec(bit: 1, button: .left, down: .leftMouseDown, up: .leftMouseUp, drag: .leftMouseDragged),
     ButtonSpec(bit: 2, button: .right, down: .rightMouseDown, up: .rightMouseUp, drag: .rightMouseDragged),
+    ButtonSpec(bit: 4, button: .center, down: .otherMouseDown, up: .otherMouseUp, drag: .otherMouseDragged),
   ]
 
   private let source = CGEventSource(stateID: .hidSystemState)
@@ -21,6 +22,7 @@ final class CursorDriver {
   private var lastSeq: UInt32 = 0
   private var lastX = 0.0
   private var lastY = 0.0
+  private var lastScroll: Int16 = 0
   private var buttons: UInt8 = 0
   /// Our own cursor position, kept in floating point so slow motion isn't rounded away.
   private var cursor = CGPoint.zero
@@ -55,6 +57,7 @@ final class CursorDriver {
       lastSeq = packet.seq
       lastX = packet.x
       lastY = packet.y
+      lastScroll = packet.scroll
       print("Phone connected (session \(String(packet.session, radix: 16)))")
       setButtons(packet.buttons)
       return
@@ -69,6 +72,12 @@ final class CursorDriver {
     lastY = packet.y
     if dx != 0 || dy != 0 {
       move(dx: dx, dy: dy, now: now)
+    }
+    // Wrapping subtraction, since the cumulative count wraps around too.
+    let notches = packet.scroll &- lastScroll
+    lastScroll = packet.scroll
+    if notches != 0 {
+      scroll(notches)
     }
     setButtons(packet.buttons)
   }
@@ -110,6 +119,17 @@ final class CursorDriver {
       event.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx.rounded()))
       event.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy.rounded()))
     }
+  }
+
+  /// One line per notch, like a mouse wheel. Events posted here skip the system's natural
+  /// scrolling flip, so it's applied by hand to match a real mouse.
+  private func scroll(_ notches: Int16) {
+    let natural = UserDefaults.standard.object(forKey: "com.apple.swipescrolldirection") as? Bool ?? true
+    let lines = Int32(natural ? -notches : notches)
+    guard let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0) else {
+      return
+    }
+    event.post(tap: .cghidEventTap)
   }
 
   private func setButtons(_ newButtons: UInt8) {

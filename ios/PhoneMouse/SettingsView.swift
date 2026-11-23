@@ -110,14 +110,24 @@ struct SettingsView: View {
         } header: {
           Text("Buttons")
         } footer: {
-          Text("Only fingertip-sized touches that start in the button area click. Anything below it, and any contact bigger than the max finger size, is ignored as palm. Show touches circles each touch: green clicks, gray is ignored, red was too big.")
+          Text("Only fingertip-sized touches that start in the button area click. Anything below it, and any contact bigger than the max finger size, is ignored as palm. Show touches circles each touch: green clicks, blue scrolls, gray is ignored, red was too big.")
+        }
+
+        Section {
+          SliderRow(title: "Wheel width", value: $model.settings.wheelWidthFraction, range: 0.1...0.3) { "\(Int(($0 * 100).rounded()))% of screen" }
+          SliderRow(title: "Swipe per notch", value: $model.settings.scrollPointsPerNotch, range: 3...40, logScale: true) { "\(Int($0.rounded())) pt" }
+          Toggle("Invert scroll", isOn: $model.settings.invertScroll)
+        } header: {
+          Text("Scroll wheel")
+        } footer: {
+          Text("The strip between L and R is the wheel: tap it to middle-click, swipe along it to scroll. A shorter swipe per notch scrolls faster. The cursor holds still while you scroll. As a Bluetooth mouse, the Mac's own Scrolling speed and Natural scrolling settings apply too (System Settings › Mouse).")
         }
 
         Section {
           SliderRow(title: "Region of frame", value: $model.settings.regionFraction, range: 0.3...1) { String(format: "%.2f", $0) }
           SliderRow(title: "Confidence cutoff", value: $model.settings.confidenceThreshold, range: 0.05...0.5) { String(format: "%.3f", $0) }
           SliderRow(title: "Deadband", value: $model.settings.deadband, range: 0...0.5) { String(format: "%.2f px", $0) }
-          SliderRow(title: "Freeze after tap", value: $model.settings.freezeMillis, range: 0...100) { "\(Int($0.rounded())) ms" }
+          SliderRow(title: "Freeze after touch", value: $model.settings.freezeMillis, range: 0...100) { "\(Int($0.rounded())) ms" }
         } header: {
           Text("Tracking")
         } footer: {

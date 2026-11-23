@@ -25,6 +25,7 @@ final class AppModel: ObservableObject {
   private let trailLimit = 900
   private var trailOrigin: CGPoint?
   private var started = false
+  private var middleFlash = 0
 
   init() {
     settings = Settings.load()
@@ -61,10 +62,22 @@ final class AppModel: ObservableObject {
   func setButton(_ button: MouseButton, down: Bool) {
     if down {
       buttons.insert(button)
+    } else if button == .middle {
+      // A wheel tap presses and releases at once. Keep it lit a moment so the click shows.
+      middleFlash += 1
+      let token = middleFlash
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        guard let self, token == self.middleFlash else { return }
+        self.buttons.remove(.middle)
+      }
     } else {
       buttons.remove(button)
     }
     engine.setButton(button, down: down)
+  }
+
+  func scroll(_ points: CGFloat) {
+    engine.scroll(points: Double(points))
   }
 
   func updateTouchStats(_ stats: TouchStats) {

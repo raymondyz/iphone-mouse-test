@@ -72,6 +72,8 @@ struct Settings: Codable, Equatable {
   var confidenceThreshold = 0.15
   /// Motion smaller than this, in tracker pixels, is held back until it adds up.
   var deadband = 0.1
+  /// Hold the cursor still this long after a button press or wheel swipe, so the touch's push on
+  /// the phone doesn't nudge it.
   var freezeMillis = 30.0
   /// Treat the phone as lifted when brightness falls below this share of its on-desk value.
   var liftBrightnessRatio = 0.6
@@ -85,6 +87,13 @@ struct Settings: Codable, Equatable {
   var maxFingerRadius = 45.0
   /// Draw a circle under every touch, colored by how it was classified.
   var showTouches = true
+
+  // Scroll wheel
+  /// Width of the wheel strip between L and R, as a share of screen width.
+  var wheelWidthFraction = 0.16
+  /// Finger travel along the wheel per scroll notch, in points.
+  var scrollPointsPerNotch = 12.0
+  var invertScroll = false
 
   // Motion sensors
   var motionSource = MotionSource.cameraAndSensors

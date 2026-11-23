@@ -1,6 +1,6 @@
 # Phone Mouse
 
-Turns an iPhone into an optical mouse. The phone's camera watches the desk and works out how far the phone moved between frames. The phone then pairs with the computer as an ordinary Bluetooth mouse, so nothing needs to be installed on the computer. Touch zones on the screen are the buttons.
+Turns an iPhone into an optical mouse. The phone's camera watches the desk and works out how far the phone moved between frames. The phone then pairs with the computer as an ordinary Bluetooth mouse, so nothing needs to be installed on the computer. Touch zones on the screen are the buttons and the scroll wheel.
 
 This is the rough prototype from [docs/phone-mouse-prototype-plan.md](docs/phone-mouse-prototype-plan.md), meant to be judged by feel. Measured testing comes later: see [docs/phone-mouse-test-plan.md](docs/phone-mouse-test-plan.md). How the phone can pose as a Bluetooth mouse at all is in [docs/iphone-bluetooth-hid-findings.md](docs/iphone-bluetooth-hid-findings.md).
 
@@ -67,15 +67,16 @@ The Wi-Fi link is also useful for telling problems apart: if the cursor feels wr
 Hold the phone face up with its top pointing away from you.
 
 - **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags.
+- **Strip between them:** the scroll wheel. Tap it to middle-click, or swipe up and down along it to scroll. The cursor holds still while you scroll, so the swipe's push on the phone doesn't move it.
 - **Everything below:** palm rest. Touches there never click, and neither does any contact bigger than a fingertip, anywhere on the screen. It shows a dot that follows the tracked motion, a readout, and what the tracker sees.
-- **Touch circles:** green touches click, gray ones are ignored as palm, and red ones were too big. Settings › Buttons sets the button area, the largest touch that still counts as a finger, and turns the circles off.
-- **Gear:** settings. **Target icon:** recenter the dot.
+- **Touch circles:** green touches click, blue ones scroll, gray ones are ignored as palm, and red ones were too big. Settings › Buttons sets the button area, the largest touch that still counts as a finger, and turns the circles off.
+- **Gear:** settings. **Target icon:** recenter the dot. Both sit at the top of the wheel strip.
 
 The readout, top to bottom:
 
 | Line | Meaning |
 | --- | --- |
-| State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap), or `IDLE` |
+| State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap, or while scrolling), or `IDLE` |
 | fps · dropped · ms | Camera frame rate, frames the camera dropped, tracker time per frame |
 | peak / cutoff | Match strength from 0 to 1, and the cutoff below which motion is ignored |
 | light, sharp | Current value / on-desk baseline, used to detect lifting |
@@ -91,7 +92,8 @@ First things to set, following step 2 of the prototype plan:
 3. **Direction:** slide the phone right. If the dot doesn't go right, use Swap axes, Invert X and Invert Y until it follows your hand.
 4. **Lift:** watch light and sharp as you lift the phone, and set the two lift ratios so it switches to `LIFTED` early in the lift. Tap Recalibrate with the phone on the desk if the baseline looks off.
 5. **Gain:** set by feel once the cursor moves.
-6. **Rotation:** in Settings › Motion sensors, tap Calibrate rotation. Keep your palm still on the desk, and when asked, twist the phone back and forth around it for 3 seconds. Rotation compensation then turns on, so turning the phone no longer drags the cursor sideways.
+6. **Scroll:** swipe up the wheel on a long page. If it scrolls the wrong way, turn on Invert scroll in Settings › Scroll wheel. Swipe per notch sets the speed, as do the Mac's own Scrolling speed and Natural scrolling settings over Bluetooth.
+7. **Rotation:** in Settings › Motion sensors, tap Calibrate rotation. Keep your palm still on the desk, and when asked, twist the phone back and forth around it for 3 seconds. Rotation compensation then turns on, so turning the phone no longer drags the cursor sideways.
 
 Use the phone normally for a minute on a surface the camera tracks, so the motion sensors learn their scale from your strokes. The Learned scale line in settings shows how many strokes it has used.
 
@@ -109,6 +111,6 @@ The accelerometer senses speeding up and slowing down, not position, so its velo
 
 The gyro powers rotation compensation. The camera sits in a corner of the phone, so turning the phone swings it in an arc. After Calibrate rotation, that swing is subtracted using the gyro.
 
-**Bluetooth.** [BluetoothMouse](ios/PhoneMouse/BluetoothMouse.swift) publishes a standard HID-over-GATT mouse, writing every UUID in long 128-bit form to get past iOS's block on the HID service. Its layout follows darwin-bt-remote. Each report is 6 bytes: buttons, 16-bit X and Y, and a wheel. Motion is added up and sent at most once per report interval (8 ms by default, in Settings › Connection), so reports never queue up and add lag. Button changes go out at once, each in its own report, so a quick tap can't be merged away.
+**Bluetooth.** [BluetoothMouse](ios/PhoneMouse/BluetoothMouse.swift) publishes a standard HID-over-GATT mouse, writing every UUID in long 128-bit form to get past iOS's block on the HID service. Its layout follows darwin-bt-remote. Each report is 6 bytes: three buttons, 16-bit X and Y, and a wheel. Motion and scroll notches are added up and sent at most once per report interval (8 ms by default, in Settings › Connection), so reports never queue up and add lag. Button changes go out at once, each in its own report, so a quick tap can't be merged away.
 
-**Wi-Fi.** One 32-byte UDP packet per frame, carrying the button state and the cumulative cursor position, so a lost packet costs nothing. It's defined twice, in [ios/PhoneMouse/Packet.swift](ios/PhoneMouse/Packet.swift) and [mac/Sources/PhoneMouseReceiver/Packet.swift](mac/Sources/PhoneMouseReceiver/Packet.swift). Change both together.
+**Wi-Fi.** One 32-byte UDP packet per frame, carrying the button state, the cumulative cursor position and the cumulative scroll count, so a lost packet costs nothing. The receiver turns each scroll notch into one line of scrolling and applies the Mac's Natural scrolling setting itself, since events it posts skip it. It's defined twice, in [ios/PhoneMouse/Packet.swift](ios/PhoneMouse/Packet.swift) and [mac/Sources/PhoneMouseReceiver/Packet.swift](mac/Sources/PhoneMouseReceiver/Packet.swift). Change both together.

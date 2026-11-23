@@ -16,8 +16,8 @@ import UIKit
 ///   `connectHost`), and the Mac then finds the mouse service and starts using it. The phone
 ///   remembers that Mac and reconnects to it on launch.
 ///
-/// Motion is added up between reports and sent at most once per report interval, so reports never
-/// pile up in the Bluetooth queue and add lag. Button changes go out at once, each in its own
+/// Motion and scrolling are added up between reports and sent at most once per report interval, so
+/// reports never pile up in the Bluetooth queue and add lag. Button changes go out at once, each in its own
 /// report, so a quick tap can't be merged away. Safe to call from any thread.
 final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelegate {
   static let name = "Phone Mouse"
@@ -139,6 +139,8 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
   private var buttons: UInt8 = 0
   private var pendingX = 0.0
   private var pendingY = 0.0
+  /// Wheel notches not sent yet.
+  private var pendingWheel = 0
   /// Reports that must go out in order before any more motion: button changes, and a motion
   /// report the Bluetooth queue refused.
   private var queuedReports: [Data] = []
@@ -204,17 +206,26 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
     }
   }
 
-  /// Bit 0 left, bit 1 right.
+  /// Adds wheel notches. Positive scrolls up, like rolling a wheel away from you.
+  func scroll(_ notches: Int) {
+    queue.async { [self] in
+      guard setup == .ready, !subscribers.isEmpty else { return }
+      pendingWheel += notches
+      schedulePump()
+    }
+  }
+
+  /// Bit 0 left, bit 1 right, bit 2 middle.
   func setButtons(_ newButtons: UInt8) {
     queue.async { [self] in
       guard newButtons != buttons else { return }
       if setup == .ready && !subscribers.isEmpty {
         // Motion so far goes out with the old button state, so the click lands where the cursor is.
-        let (dx, dy) = takeWholeCounts()
-        if dx != 0 || dy != 0 {
-          queuedReports.append(makeReport(buttons: buttons, dx: dx, dy: dy))
+        let pending = takePending()
+        if !pending.isEmpty {
+          queuedReports.append(makeReport(buttons: buttons, pending))
         }
-        queuedReports.append(makeReport(buttons: newButtons, dx: 0, dy: 0))
+        queuedReports.append(makeReport(buttons: newButtons))
       }
       buttons = newButtons
       pump()
@@ -306,8 +317,7 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
     guard let manager, let inputReport, setup == .ready, !subscribers.isEmpty else {
       // Nobody listening: drop it, or the cursor would jump when a host connects.
       queuedReports.removeAll()
-      pendingX = 0
-      pendingY = 0
+      clearPending()
       return
     }
     guard !waitingForReady else { return }
@@ -317,9 +327,9 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
       queuedReports.removeFirst()
     }
 
-    let (dx, dy) = takeWholeCounts()
-    guard dx != 0 || dy != 0 else { return }
-    let report = makeReport(buttons: buttons, dx: dx, dy: dy)
+    let pending = takePending()
+    guard !pending.isEmpty else { return }
+    let report = makeReport(buttons: buttons, pending)
     if !send(report, manager, inputReport) {
       queuedReports.append(report)
     }
@@ -343,18 +353,40 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
     return true
   }
 
-  private func takeWholeCounts() -> (Int16, Int16) {
-    let dx = Int16(min(max(pendingX, -32767), 32767).rounded(.towardZero))
-    let dy = Int16(min(max(pendingY, -32767), 32767).rounded(.towardZero))
-    pendingX -= Double(dx)
-    pendingY -= Double(dy)
-    return (dx, dy)
+  /// What one report can carry of the motion and scrolling added up so far.
+  private struct Pending {
+    var dx: Int16 = 0
+    var dy: Int16 = 0
+    var wheel: Int8 = 0
+
+    var isEmpty: Bool {
+      dx == 0 && dy == 0 && wheel == 0
+    }
   }
 
-  private func makeReport(buttons: UInt8, dx: Int16, dy: Int16) -> Data {
-    let x = UInt16(bitPattern: dx)
-    let y = UInt16(bitPattern: dy)
-    return Data([buttons & 0x07, UInt8(x & 0xFF), UInt8(x >> 8), UInt8(y & 0xFF), UInt8(y >> 8), 0])
+  /// Takes the whole counts that fit in one report; fractions and overflow stay for the next.
+  private func takePending() -> Pending {
+    var pending = Pending()
+    pending.dx = Int16(min(max(pendingX, -32767), 32767).rounded(.towardZero))
+    pending.dy = Int16(min(max(pendingY, -32767), 32767).rounded(.towardZero))
+    pending.wheel = Int8(min(max(pendingWheel, -127), 127))
+    pendingX -= Double(pending.dx)
+    pendingY -= Double(pending.dy)
+    pendingWheel -= Int(pending.wheel)
+    return pending
+  }
+
+  private func clearPending() {
+    pendingX = 0
+    pendingY = 0
+    pendingWheel = 0
+  }
+
+  private func makeReport(buttons: UInt8, _ pending: Pending = Pending()) -> Data {
+    let x = UInt16(bitPattern: pending.dx)
+    let y = UInt16(bitPattern: pending.dy)
+    let wheel = UInt8(bitPattern: pending.wheel)
+    return Data([buttons & 0x07, UInt8(x & 0xFF), UInt8(x >> 8), UInt8(y & 0xFF), UInt8(y >> 8), wheel])
   }
 
   // MARK: - GATT
@@ -397,8 +429,7 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
     subscribers.removeAll()
     waitingForReady = false
     queuedReports.removeAll()
-    pendingX = 0
-    pendingY = 0
+    clearPending()
   }
 
   private func makeBatteryService() -> CBMutableService {
@@ -703,9 +734,8 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
       subscribers.insert(central.identifier)
       peripheral.setDesiredConnectionLatency(.low, for: central)
       // Some hosts wait for a first report before they start using the device.
-      pendingX = 0
-      pendingY = 0
-      queuedReports = [makeReport(buttons: buttons, dx: 0, dy: 0)]
+      clearPending()
+      queuedReports = [makeReport(buttons: buttons)]
       pump()
       updateStatus()
     } else if characteristic.uuid == UUIDs.batteryLevel, let batteryLevelCharacteristic {
@@ -728,7 +758,7 @@ final class BluetoothMouse: NSObject, CBPeripheralManagerDelegate, CBCentralMana
     let value: Data
     switch request.characteristic.uuid {
     case UUIDs.report:
-      value = makeReport(buttons: buttons, dx: 0, dy: 0)
+      value = makeReport(buttons: buttons)
     case UUIDs.protocolMode:
       value = Data([0x01]) // report protocol
     case UUIDs.batteryLevel:
