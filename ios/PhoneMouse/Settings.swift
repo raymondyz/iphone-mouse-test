@@ -75,10 +75,14 @@ struct Settings: Codable, Equatable {
   /// Hold the cursor still this long after a button press or wheel swipe, so the touch's push on
   /// the phone doesn't nudge it.
   var freezeMillis = 30.0
-  /// Treat the phone as lifted when brightness falls below this share of its on-desk value.
-  var liftBrightnessRatio = 0.6
-  /// Same for sharpness.
-  var liftSharpnessRatio = 0.5
+
+  // Lift
+  /// The phone counts as lifted once the camera is this far above resting on the desk, mm.
+  var liftMillimeters = 2.0
+  /// Share of its pre-lift sharpness the image needs to count as back on the desk.
+  var landingSharpness = 0.6
+  /// Lens to desk with the phone resting on its sled, mm. Sets the scale of the camera's height.
+  var lensHeightMillimeters = 15.0
 
   // Buttons
   /// Top share of the screen that holds the L and R buttons. Touches that start below it never click.

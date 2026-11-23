@@ -135,13 +135,13 @@ struct SettingsView: View {
         }
 
         Section {
-          SliderRow(title: "Lift: brightness ratio", value: $model.settings.liftBrightnessRatio, range: 0.2...0.95) { String(format: "%.2f", $0) }
-          SliderRow(title: "Lift: sharpness ratio", value: $model.settings.liftSharpnessRatio, range: 0.2...0.95) { String(format: "%.2f", $0) }
-          Button("Recalibrate on-desk baseline") { model.engine.recalibrate() }
+          SliderRow(title: "Lift-off distance", value: $model.settings.liftMillimeters, range: 0.5...6) { String(format: "%.1f mm", $0) }
+          SliderRow(title: "Landing sharpness", value: $model.settings.landingSharpness, range: 0.3...0.95) { "\(Int(($0 * 100).rounded()))% of pre-lift" }
+          SliderRow(title: "Lens height", value: $model.settings.lensHeightMillimeters, range: 8...30) { "\(Int($0.rounded())) mm" }
         } header: {
           Text("Lift")
         } footer: {
-          Text("The phone counts as lifted when light or sharpness falls below this share of its on-desk value. Recalibrate with the phone resting on the desk.")
+          Text("The phone counts as lifted once the camera rises past the lift-off distance, measured by how much the desk texture shrinks and by the motion sensors, so room light doesn't matter. It's down again once it's back under half that and the image is about as sharp as just before the lift. Lens height is the lens's distance from the desk with the phone resting; it sets the camera's mm scale, so adjust it if the readout's cam height runs higher or lower than imu on quick lifts.")
         }
 
         Section {

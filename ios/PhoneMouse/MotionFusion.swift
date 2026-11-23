@@ -7,10 +7,10 @@ import simd
 struct MotionSample {
   /// Host-clock seconds, the same clock as camera frame timestamps.
   var time: Double
-  /// Acceleration with gravity removed, m/s².
+  /// The phone's acceleration in the plane of the screen, gravity removed, m/s².
   var accel: SIMD2<Double>
-  /// Acceleration out of the screen, m/s². A lift shows up here.
-  var accelZ: Double
+  /// The phone's acceleration straight up, against gravity, whatever its tilt, m/s².
+  var up: Double
   /// Rotation rate about the axis out of the screen (yaw, when the phone lies flat), rad/s.
   var yawRate: Double
   /// Size of the full rotation rate, rad/s.
@@ -41,13 +41,20 @@ final class MotionSensors {
     manager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue) { [weak self] motion, _ in
       guard let self, let motion else { return }
       let gravity = 9.80665
+      // CoreMotion reports acceleration with the opposite sign to the motion (a phone lying
+      // still reads gravity as -1 g out of its screen, the reverse of Android), so the phone's
+      // own acceleration is minus userAcceleration. InertialTracker checks the sign against the
+      // camera anyway.
       let a = motion.userAcceleration
+      let g = motion.gravity
       let r = motion.rotationRate
+      let gLength = max((g.x * g.x + g.y * g.y + g.z * g.z).squareRoot(), 1e-6)
       let sample = MotionSample(
         time: motion.timestamp,
         // Device y points out of the phone's top edge; cursor y points toward its bottom edge.
-        accel: SIMD2(a.x, -a.y) * gravity,
-        accelZ: a.z * gravity,
+        accel: SIMD2(-a.x, a.y) * gravity,
+        // Gravity points down, so up is minus its direction.
+        up: (a.x * g.x + a.y * g.y + a.z * g.z) / gLength * gravity,
         yawRate: r.z,
         rotation: (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
       )
@@ -98,21 +105,23 @@ final class InertialTracker {
   /// the phone is held in a way the axis mapping doesn't expect.
   private(set) var agreement = 0.0
   private(set) var sampleRate = 0.0
+  /// +1, or -1 if camera-tracked strokes show the sensors' sign backwards. Applies to all axes,
+  /// vertical included.
+  private(set) var sign: Double
 
   /// About 20 mm of desk across 128 tracker pixels, for the ultra-wide at 1.5 cm.
   private static let defaultScale = 6400.0
   private static let scaleKey = "inertial.scale.v1"
+  private static let signKey = "inertial.sign.v1"
   private static let quietAccel = 0.15
   private static let quietRotation = 0.2
   private static let stationarySamples = 6
   private static let strokeEndSamples = 10
   private static let maxSpeed = 3.0
-  private static let liftAccel = 1.0
   private static let fillTimeout = 2.0
 
   private var lastTime = 0.0
   private var bias = SIMD2<Double>.zero
-  private var biasZ = 0.0
   private var quietCount = 0
   private var yaw = 0.0
   private var yawHistory: [(time: Double, yaw: Double)] = []
@@ -122,7 +131,6 @@ final class InertialTracker {
   private var filling = false
   private var fillVelocity = SIMD2<Double>.zero
   private var fillTime = 0.0
-  private var liftBlocked = false
 
   private var strokeActive = false
   private var strokeValid = false
@@ -131,19 +139,25 @@ final class InertialTracker {
   private var strokeSensors = SIMD2<Double>.zero
   private var strokeCamera = SIMD2<Double>.zero
 
+  /// Strokes that agreed with the camera minus strokes that pointed the opposite way.
+  private var signVotes = 0
   private var rateCount = 0
   private var rateStart = 0.0
 
   init() {
     let saved = UserDefaults.standard.double(forKey: Self.scaleKey)
     scale = saved > 0 ? saved : Self.defaultScale
+    sign = UserDefaults.standard.double(forKey: Self.signKey) < 0 ? -1 : 1
   }
 
   func resetScale() {
     scale = Self.defaultScale
     learnedStrokes = 0
     agreement = 0
+    sign = 1
+    signVotes = 0
     UserDefaults.standard.removeObject(forKey: Self.scaleKey)
+    UserDefaults.standard.removeObject(forKey: Self.signKey)
   }
 
   /// Feeds new sensor samples. Returns motion from the sensors, in tracker pixels along cursor
@@ -169,13 +183,12 @@ final class InertialTracker {
         yawHistory.removeFirst(yawHistory.count - 150)
       }
 
-      let accel = sample.accel - bias
+      let accel = (sample.accel - bias) * sign
       let quiet = simd_length(accel) < Self.quietAccel && sample.rotation < Self.quietRotation
       quietCount = quiet ? quietCount + 1 : 0
       let stationary = quietCount >= Self.stationarySamples
       if stationary {
         bias += (sample.accel - bias) * 0.05
-        biasZ += (sample.accelZ - biasZ) * 0.05
       }
       trackStroke(accel, dt: dt, stationary: stationary)
 
@@ -185,23 +198,16 @@ final class InertialTracker {
         filling = true
         fillVelocity = cameraVelocity
         fillTime = 0
-        liftBlocked = false
         // Camera frames arrive about 15 ms after they're taken, so sensor samples newer than the
         // camera's last frame were already used up while it was tracking. Cover that gap at the
         // hand-off speed, or a flick comes up short.
         let gap = min(max(sample.time - dt - lastCameraTime, 0), 0.05)
         fill += fillVelocity * gap
       }
-      if abs(sample.accelZ - biasZ) > Self.liftAccel {
-        // Moving up or down: a lift to reposition. Real mice don't move the cursor then.
-        liftBlocked = true
-      }
+      // Lifts are LiftDetector's job: the engine stops asking for fill while the phone is up.
       if stationary {
         fillVelocity = .zero
         fillTime = 0
-        liftBlocked = false
-      } else if liftBlocked {
-        fillVelocity = .zero
       } else {
         fillVelocity += accel * dt
         fillTime += dt
@@ -281,6 +287,20 @@ final class InertialTracker {
     let cameraLength = simd_length(strokeCamera)
     guard sensorLength > 0.003, cameraLength > 20 else { return }
     let cosine = simd_dot(strokeSensors, strokeCamera) / (sensorLength * cameraLength)
+    // Strokes pointing straight against the camera's mean the sensors' sign is backwards. Flip it
+    // after a few in a row rather than trusting the sign iOS documents.
+    if cosine < -0.8 {
+      signVotes -= 1
+      if signVotes <= -3 {
+        sign = -sign
+        signVotes = 0
+        agreement = 0
+        UserDefaults.standard.set(sign, forKey: Self.signKey)
+        return
+      }
+    } else if cosine > 0.8 {
+      signVotes = min(signVotes + 1, 3)
+    }
     agreement = learnedStrokes == 0 && agreement == 0 ? cosine : agreement + (cosine - agreement) * 0.2
     guard cosine > 0.8 else { return }
     let estimate = simd_dot(strokeCamera, strokeSensors) / (sensorLength * sensorLength)

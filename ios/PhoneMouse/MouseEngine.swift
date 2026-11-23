@@ -27,8 +27,12 @@ struct EngineSnapshot {
   var peak: Float = 0
   var brightness: Float = 0
   var sharpness: Float = 0
-  var baseBrightness: Float = 0
-  var baseSharpness: Float = 0
+  /// How sharp the image was on the desk just before the last lift.
+  var referenceSharpness: Float = 0
+  /// Camera height above resting on the desk, mm: the best estimate, then from each source.
+  var height = 0.0
+  var imuHeight = 0.0
+  var cameraHeight: Double?
   /// Cumulative cursor position in points, as sent to the Mac.
   var x = 0.0
   var y = 0.0
@@ -49,8 +53,8 @@ struct EngineSnapshot {
 /// Camera frames in, cursor packets out.
 ///
 /// Per frame: downsample the middle of the frame, phase-correlate it against a keyframe, drop the
-/// motion if the phone looks lifted or the match is weak, map image axes to cursor axes, apply
-/// gain, and send the running cursor position to the Mac.
+/// motion if the phone is lifted (LiftDetector) or the match is weak, map image axes to cursor
+/// axes, apply gain, and send the running cursor position to the Mac.
 final class MouseEngine {
   static let trackerSize = 128
 
@@ -68,6 +72,8 @@ final class MouseEngine {
   private let inertial = InertialTracker()
   private let sampler = FrameSampler(n: MouseEngine.trackerSize)
   private let correlator = PhaseCorrelator(n: MouseEngine.trackerSize)
+  private let scaleEstimator = ScaleEstimator(n: MouseEngine.trackerSize)
+  private let liftDetector = LiftDetector()
   private let sender = UDPSender()
   private let bluetooth = BluetoothMouse()
   private let session = UInt32.random(in: 1...UInt32.max)
@@ -89,7 +95,6 @@ final class MouseEngine {
   private var positionX = 0.0
   private var positionY = 0.0
   private var seq: UInt32 = 0
-  private var recalibrateRequested = false
   private var rotationCalibrationRequested = false
   private var scaleResetRequested = false
 
@@ -101,8 +106,6 @@ final class MouseEngine {
   private var emittedX: Float = 0
   private var emittedY: Float = 0
   private var settleFrames = 0
-  private var baseBrightness: Float = 0
-  private var baseSharpness: Float = 0
   private var lastPresentationTime = 0.0
   private var fps = 0.0
   private var speed = 0.0
@@ -238,11 +241,6 @@ final class MouseEngine {
     bluetooth.forgetHost()
   }
 
-  /// Take the current brightness and sharpness as the on-desk baseline.
-  func recalibrate() {
-    lock.withLock { recalibrateRequested = true }
-  }
-
   /// Two seconds to get ready, then three of twisting the phone around the palm. The result comes
   /// back through `onRotationCalibrated`.
   func startRotationCalibration() {
@@ -262,13 +260,12 @@ final class MouseEngine {
 
   private func handleFrame(_ pixelBuffer: CVPixelBuffer, _ time: CMTime) {
     let start = CACurrentMediaTime()
-    let (s, touchTime, recalibrate, calibrateRotation, resetScale) = lock.withLock {
-      () -> (Settings, CFTimeInterval, Bool, Bool, Bool) in
-      let requests = (recalibrateRequested, rotationCalibrationRequested, scaleResetRequested)
-      recalibrateRequested = false
+    let (s, touchTime, calibrateRotation, resetScale) = lock.withLock {
+      () -> (Settings, CFTimeInterval, Bool, Bool) in
+      let requests = (rotationCalibrationRequested, scaleResetRequested)
       rotationCalibrationRequested = false
       scaleResetRequested = false
-      return (settings, lastTouch, requests.0, requests.1, requests.2)
+      return (settings, lastTouch, requests.0, requests.1)
     }
     if resetScale {
       inertial.resetScale()
@@ -276,22 +273,29 @@ final class MouseEngine {
 
     guard let frame = sampler.sample(pixelBuffer, regionFraction: s.regionFraction) else { return }
     let result = correlator.correlate(sampler.image)
+    let scaleStep = scaleEstimator.step(correlator.currentSpectrum)
 
     let seconds = time.seconds
     let dt = lastPresentationTime > 0 ? min(max(seconds - lastPresentationTime, 1e-4), 0.25) : 1.0 / 120
     lastPresentationTime = seconds
     fps = fps == 0 ? 1 / dt : fps + (1 / dt - fps) * 0.05
 
-    // Lift detection against a slowly adapting on-desk baseline.
-    if recalibrate || baseBrightness == 0 {
-      baseBrightness = frame.brightness
-      baseSharpness = frame.sharpness
-    }
-    let lifted = frame.brightness < baseBrightness * Float(s.liftBrightnessRatio)
-      || frame.sharpness < baseSharpness * Float(s.liftSharpnessRatio)
-    updateBaselines(frame, lifted: lifted, dt: dt)
-
     let threshold = Float(s.confidenceThreshold)
+    let trackable = result.map { $0.peak >= threshold } ?? false
+    let frozen = start - touchTime < s.freezeMillis / 1000
+    let samples = motion.drain()
+    let lifted = liftDetector.update(
+      samples: samples,
+      sign: inertial.sign,
+      frame: LiftDetector.Frame(dt: dt, trackable: trackable, sharpness: frame.sharpness, scaleStep: scaleStep, frozen: frozen),
+      config: LiftDetector.Config(
+        liftMillimeters: s.liftMillimeters,
+        landingSharpness: s.landingSharpness,
+        lensHeightMillimeters: s.lensHeightMillimeters,
+        useCamera: s.motionSource != .sensors
+      )
+    )
+
     var state: TrackState
     var moveX: Float = 0
     var moveY: Float = 0
@@ -300,7 +304,7 @@ final class MouseEngine {
       state = .lifted
       rekey()
       settleFrames = settleFrameCount
-    } else if let result, result.peak >= threshold {
+    } else if let result, trackable {
       state = .tracking
       if settleFrames > 0 {
         settleFrames -= 1
@@ -329,7 +333,6 @@ final class MouseEngine {
       rekey()
     }
 
-    let frozen = start - touchTime < s.freezeMillis / 1000
     if frozen {
       moveX = 0
       moveY = 0
@@ -351,18 +354,16 @@ final class MouseEngine {
     switch (s.motionSource, state) {
     case _ where frozen:
       role = .hold
-    case (.sensors, _):
-      // The camera's lift check is unreliable on surfaces it can't see; the sensors' own lift
-      // guard takes over.
-      role = .fill
     case (_, .lifted):
       role = .hold
+    case (.sensors, _):
+      role = .fill
     case (.cameraAndSensors, .lost):
       role = .fill
     default:
       role = .observe
     }
-    let sensorStep = inertial.process(motion.drain(), role: role)
+    let sensorStep = inertial.process(samples, role: role)
     var cameraStep = SIMD2(cursorX, cursorY)
     let yaw = inertial.yawChange(from: seconds - dt, to: seconds)
     updateRotationCalibration(now: start, yaw: yaw, step: cameraStep, tracking: state == .tracking, requested: calibrateRotation)
@@ -459,18 +460,6 @@ final class MouseEngine {
     }
   }
 
-  /// The baseline rises quickly and falls slowly while on the desk, and drifts very slowly while
-  /// lifted, so moving onto a darker surface can't leave the phone stuck in "lifted".
-  private func updateBaselines(_ frame: FrameSampler.Frame, lifted: Bool, dt: Double) {
-    func blend(_ base: inout Float, _ value: Float) {
-      let tau = lifted ? 3.0 : (value > base ? 0.1 : 1.0)
-      let alpha = Float(1 - exp(-dt / tau))
-      base += (value - base) * alpha
-    }
-    blend(&baseBrightness, frame.brightness)
-    blend(&baseSharpness, frame.sharpness)
-  }
-
   private func makePacketLocked() -> MousePacket {
     seq &+= 1
     return MousePacket(buttons: buttons, scroll: scrollTotal, session: session, seq: seq, x: positionX, y: positionY)
@@ -488,8 +477,10 @@ final class MouseEngine {
     snapshot.peak = peak
     snapshot.brightness = frame.brightness
     snapshot.sharpness = frame.sharpness
-    snapshot.baseBrightness = baseBrightness
-    snapshot.baseSharpness = baseSharpness
+    snapshot.referenceSharpness = liftDetector.referenceSharpness
+    snapshot.height = liftDetector.height
+    snapshot.imuHeight = liftDetector.imuHeight
+    snapshot.cameraHeight = liftDetector.cameraHeight
     (snapshot.x, snapshot.y) = lock.withLock { (positionX, positionY) }
     snapshot.lensPosition = camera.lensPosition
     snapshot.linkStatus = s.transport == .bluetooth ? bluetooth.status : sender.status

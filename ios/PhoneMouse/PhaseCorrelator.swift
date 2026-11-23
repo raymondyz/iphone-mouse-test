@@ -38,9 +38,12 @@ final class PhaseCorrelator {
   private let weight: UnsafeMutablePointer<Float>
   private let weightSum: Float
 
-  /// - Parameter sigma: width of the correlation peak in pixels. 1.0 tested best: narrower brings
-  ///   back the pull toward whole pixels, wider lets unrelated images score higher.
-  init(n: Int, sigma: Float = 1.0) {
+  /// - Parameters:
+  ///   - sigma: width of the correlation peak in pixels. 1.0 tested best: narrower brings back
+  ///     the pull toward whole pixels, wider lets unrelated images score higher.
+  ///   - wrapsX: the image wraps around left to right, like an angle axis, so it gets no window
+  ///     across that way.
+  init(n: Int, sigma: Float = 1.0, wrapsX: Bool = false) {
     precondition(n >= 8 && n & (n - 1) == 0, "n must be a power of two")
     let count = n * n
     let log2n = vDSP_Length(n.trailingZeroBitCount)
@@ -53,7 +56,7 @@ final class PhaseCorrelator {
     let window = PhaseCorrelator.buffer(count)
     for y in 0..<n {
       for x in 0..<n {
-        window[y * n + x] = hann[y] * hann[x]
+        window[y * n + x] = hann[y] * (wrapsX ? 1 : hann[x])
       }
     }
 
@@ -137,6 +140,12 @@ final class PhaseCorrelator {
 
     // A perfect whole-pixel match sums every weight at the peak.
     return Result(dx: dx, dy: dy, peak: maxValue / weightSum)
+  }
+
+  /// Spectrum of the image from the last `correlate` call, windowed, in FFT bin order (row-major,
+  /// rows are vertical frequency). Valid until the next call.
+  var currentSpectrum: (real: UnsafePointer<Float>, imaginary: UnsafePointer<Float>) {
+    (UnsafePointer(curRe), UnsafePointer(curIm))
   }
 
   /// Makes the image from the last `correlate` call the keyframe.

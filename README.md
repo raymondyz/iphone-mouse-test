@@ -79,7 +79,8 @@ The readout, top to bottom:
 | State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap, or while scrolling), or `IDLE` |
 | fps · dropped · ms | Camera frame rate, frames the camera dropped, tracker time per frame |
 | peak / cutoff | Match strength from 0 to 1, and the cutoff below which motion is ignored |
-| light, sharp | Current value / on-desk baseline, used to detect lifting |
+| light, sharp | Brightness, and sharpness / how sharp it was just before the last lift |
+| height | Camera height above the desk / lift-off distance, then the motion sensors' and the camera's own estimates (`–` when the camera can't measure), in mm |
 | lens · heat | Focus lens position, and the phone's thermal state |
 | touches, finger | Touches on screen and how many are palm, touches iOS cancelled, and the size of the last click |
 | imu | Motion sensor rate, the learned scale in mm per tracker pixel, and how well sensor and camera stroke directions agree (near 1 is good) |
@@ -90,7 +91,7 @@ First things to set, following step 2 of the prototype plan:
 1. **Focus:** with the phone on its sled, tap Refocus. If autofocus struggles that close, turn on Manual focus and drag the lens position until the tracker view looks sharpest.
 2. **Exposure and ISO:** keep exposure short (start at 500 µs) and raise ISO until the tracker view is clearly visible without blowing out.
 3. **Direction:** slide the phone right. If the dot doesn't go right, use Swap axes, Invert X and Invert Y until it follows your hand.
-4. **Lift:** watch light and sharp as you lift the phone, and set the two lift ratios so it switches to `LIFTED` early in the lift. Tap Recalibrate with the phone on the desk if the baseline looks off.
+4. **Lift:** set Lens height in Settings › Lift to roughly the lens's distance from the desk. Lift the phone slowly and watch the height line: `cam` should climb by about as much as the phone rises. If quick lifts show `cam` consistently above or below `imu`, adjust Lens height until they agree. Then set Lift-off distance by feel (2 mm to start). If it lands late, lower Landing sharpness.
 5. **Gain:** set by feel once the cursor moves.
 6. **Scroll:** swipe up the wheel on a long page. If it scrolls the wrong way, turn on Invert scroll in Settings › Scroll wheel. Swipe per notch sets the speed, as do the Mac's own Scrolling speed and Natural scrolling settings over Bluetooth.
 7. **Rotation:** in Settings › Motion sensors, tap Calibrate rotation. Keep your palm still on the desk, and when asked, twist the phone back and forth around it for 3 seconds. Rotation compensation then turns on, so turning the phone no longer drags the cursor sideways.
@@ -107,9 +108,16 @@ Use the phone normally for a minute on a surface the camera tracks, so the motio
 - **Motion sensors only:** for glass and other surfaces the camera can't see at all.
 - **Camera only.**
 
-The accelerometer senses speeding up and slowing down, not position, so its velocity resets to zero every time the phone is still. That keeps the error to a single stroke, but it also means slow, steady motion is invisible to it. It's good for bridging gaps and coarse moves, not fine pointing. Its scale is learned from strokes the camera tracked start to finish. An upward jolt is treated as a lift, so lifting to reposition doesn't move the cursor. In simulation, a flick the camera lost halfway came out within 5%, and sensor-only 6 cm strokes within 6%. Expect worse on a real desk.
+The accelerometer senses speeding up and slowing down, not position, so its velocity resets to zero every time the phone is still. That keeps the error to a single stroke, but it also means slow, steady motion is invisible to it. It's good for bridging gaps and coarse moves, not fine pointing. Its scale is learned from strokes the camera tracked start to finish. Those strokes also check the sensors' sign: iOS reports acceleration with the opposite sign to the motion, and if strokes keep pointing against the camera, the sign flips. In simulation, a flick the camera lost halfway came out within 5%, and sensor-only 6 cm strokes within 6%. Expect worse on a real desk.
 
 The gyro powers rotation compensation. The camera sits in a corner of the phone, so turning the phone swings it in an arc. After Calibrate rotation, that swing is subtracted using the gyro.
+
+**Lift.** [LiftDetector](ios/PhoneMouse/LiftDetector.swift) works out how high the camera is above the desk two ways, neither affected by room light:
+
+- **Camera:** lifting makes the desk texture look smaller. [ScaleEstimator](ios/PhoneMouse/ScaleEstimator.swift) measures that by resampling each frame's spectrum onto a log-polar grid, where a change of size becomes a simple shift that phase correlation finds (the Fourier-Mellin method). It catches slow lifts, and it isn't fooled by sliding or turning the phone, but it loses track once a lift blurs the image.
+- **Motion sensors:** upward acceleration, added up twice. Sure about quick lifts and the bump of setting the phone down, but blind to slow lifts, and it drifts after a second or so in the air.
+
+Near the desk the camera has the final say whenever it can measure, since sliding jiggle doesn't fool it; the motion sensors decide when it can't, as on glass. The phone counts as lifted once the height passes the lift-off distance. It's down again once the height is back under half that and the image is about as sharp as it was just before the lift: the lens is focused for the desk, so being in focus means being back on it. In simulation, with sensor noise, quick lifts registered within a frame or two of crossing the distance, and landings came within 20 ms of touchdown. The weak spot is hard sliding jiggle on a surface the camera can't see, which can occasionally look like a lift.
 
 **Bluetooth.** [BluetoothMouse](ios/PhoneMouse/BluetoothMouse.swift) publishes a standard HID-over-GATT mouse, writing every UUID in long 128-bit form to get past iOS's block on the HID service. Its layout follows darwin-bt-remote. Each report is 6 bytes: three buttons, 16-bit X and Y, and a wheel. Motion and scroll notches are added up and sent at most once per report interval (8 ms by default, in Settings › Connection), so reports never queue up and add lag. Button changes go out at once, each in its own report, so a quick tap can't be merged away.
 
