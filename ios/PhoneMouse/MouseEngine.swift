@@ -1,4 +1,5 @@
 import AVFoundation
+import simd
 import UIKit
 
 enum MouseButton: Int, Hashable {
@@ -12,6 +13,8 @@ enum TrackState: String {
   case lost
   case lifted
   case frozen
+  /// The motion sensors are supplying the motion.
+  case inertial
 }
 
 /// What the UI shows, published about 15 times a second.
@@ -32,6 +35,14 @@ struct EngineSnapshot {
   var linkStatus = ""
   var thermal = ProcessInfo.ThermalState.nominal
   var preview: CGImage?
+  var sensorRate = 0.0
+  /// Millimeters of phone travel per tracker pixel, learned from camera-tracked strokes.
+  var millimetersPerPixel = 0.0
+  var learnedStrokes = 0
+  /// How well camera and motion-sensor stroke directions agree, -1 to 1.
+  var sensorAgreement = 0.0
+  /// Instructions or the result while Calibrate rotation runs.
+  var calibrationMessage: String?
 }
 
 /// Camera frames in, cursor packets out.
@@ -46,11 +57,18 @@ final class MouseEngine {
   var onSnapshot: ((EngineSnapshot) -> Void)?
   var onCameraInfo: ((CameraInfo) -> Void)?
   var onError: ((String) -> Void)?
+  var onHostsChanged: (([BluetoothMouse.HostCandidate]) -> Void)?
+  var onHostLinkChanged: ((BluetoothMouse.HostLink) -> Void)?
+  /// The rotation vector from a finished Calibrate rotation, to store in settings.
+  var onRotationCalibrated: ((SIMD2<Double>) -> Void)?
 
   private let camera = CameraCapture()
+  private let motion = MotionSensors()
+  private let inertial = InertialTracker()
   private let sampler = FrameSampler(n: MouseEngine.trackerSize)
   private let correlator = PhaseCorrelator(n: MouseEngine.trackerSize)
   private let sender = UDPSender()
+  private let bluetooth = BluetoothMouse()
   private let session = UInt32.random(in: 1...UInt32.max)
   /// Re-key once the image has moved this far from the keyframe, in tracker pixels.
   private let rekeyDistance: Float = 8
@@ -66,6 +84,8 @@ final class MouseEngine {
   private var positionY = 0.0
   private var seq: UInt32 = 0
   private var recalibrateRequested = false
+  private var rotationCalibrationRequested = false
+  private var scaleResetRequested = false
 
   // Main thread only.
   private var cameraAuthorized = false
@@ -83,6 +103,18 @@ final class MouseEngine {
   private var processMillis = 0.0
   private var dropped = 0
   private var lastPublish: CFTimeInterval = 0
+  private var calibration: RotationCalibration?
+  private var calibrationMessage: String?
+  private var calibrationMessageUntil: CFTimeInterval = 0
+
+  private struct RotationCalibration {
+    var startsAt: CFTimeInterval
+    var endsAt: CFTimeInterval
+    var yawSquared = 0.0
+    var yawTimesStep = SIMD2<Double>.zero
+    var frames = 0
+    var trackedFrames = 0
+  }
 
   init() {
     camera.onFrame = { [unowned self] pixelBuffer, time in
@@ -97,12 +129,19 @@ final class MouseEngine {
     camera.onError = { [weak self] message in
       DispatchQueue.main.async { self?.onError?(message) }
     }
+    bluetooth.onHostsChanged = { [weak self] hosts in
+      self?.onHostsChanged?(hosts)
+    }
+    bluetooth.onHostLinkChanged = { [weak self] link in
+      self?.onHostLinkChanged?(link)
+    }
   }
 
   // MARK: - Main thread API
 
   func start(_ settings: Settings) {
     apply(settings)
+    motion.start()
     AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
       DispatchQueue.main.async {
         guard let self else { return }
@@ -118,7 +157,9 @@ final class MouseEngine {
 
   func apply(_ settings: Settings) {
     lock.withLock { self.settings = settings }
-    sender.configure(host: settings.host, port: settings.port)
+    let useBluetooth = settings.transport == .bluetooth
+    sender.configure(host: useBluetooth ? "" : settings.host, port: settings.port)
+    bluetooth.configure(enabled: useBluetooth, reportIntervalMillis: settings.reportIntervalMillis)
     let params = CameraParams(settings)
     if cameraAuthorized && params != appliedCameraParams {
       appliedCameraParams = params
@@ -128,25 +169,54 @@ final class MouseEngine {
 
   func setButton(_ button: MouseButton, down: Bool) {
     let bit = UInt8(1) << UInt8(button.rawValue)
-    let packet: MousePacket = lock.withLock {
+    let (packet, transport) = lock.withLock { () -> (MousePacket, Transport) in
       if down {
         buttons |= bit
         lastTouchDown = CACurrentMediaTime()
       } else {
         buttons &= ~bit
       }
-      return makePacketLocked()
+      return (makePacketLocked(), settings.transport)
     }
-    sender.send(packet.encode())
+    switch transport {
+    case .bluetooth:
+      bluetooth.setButtons(packet.buttons)
+    case .wifi:
+      sender.send(packet.encode())
+    }
   }
 
   func refocus() {
     camera.refocus()
   }
 
+  /// For a Mac on the same Apple ID, which won't list the phone in its Bluetooth settings.
+  func findHosts() {
+    bluetooth.findHosts()
+  }
+
+  func connectHost(_ id: UUID) {
+    bluetooth.connectHost(id)
+  }
+
+  func forgetHost() {
+    bluetooth.forgetHost()
+  }
+
   /// Take the current brightness and sharpness as the on-desk baseline.
   func recalibrate() {
     lock.withLock { recalibrateRequested = true }
+  }
+
+  /// Two seconds to get ready, then three of twisting the phone around the palm. The result comes
+  /// back through `onRotationCalibrated`.
+  func startRotationCalibration() {
+    lock.withLock { rotationCalibrationRequested = true }
+  }
+
+  /// Forget the learned camera-to-sensor scale and start again from the default.
+  func resetSensorScale() {
+    lock.withLock { scaleResetRequested = true }
   }
 
   private func currentSettings() -> Settings {
@@ -157,10 +227,16 @@ final class MouseEngine {
 
   private func handleFrame(_ pixelBuffer: CVPixelBuffer, _ time: CMTime) {
     let start = CACurrentMediaTime()
-    let (s, touchDown, recalibrate) = lock.withLock { () -> (Settings, CFTimeInterval, Bool) in
-      let request = recalibrateRequested
+    let (s, touchDown, recalibrate, calibrateRotation, resetScale) = lock.withLock {
+      () -> (Settings, CFTimeInterval, Bool, Bool, Bool) in
+      let requests = (recalibrateRequested, rotationCalibrationRequested, scaleResetRequested)
       recalibrateRequested = false
-      return (settings, lastTouchDown, request)
+      rotationCalibrationRequested = false
+      scaleResetRequested = false
+      return (settings, lastTouchDown, requests.0, requests.1, requests.2)
+    }
+    if resetScale {
+      inertial.resetScale()
     }
 
     guard let frame = sampler.sample(pixelBuffer, regionFraction: s.regionFraction) else { return }
@@ -218,7 +294,8 @@ final class MouseEngine {
       rekey()
     }
 
-    if start - touchDown < s.freezeMillis / 1000 {
+    let frozen = start - touchDown < s.freezeMillis / 1000
+    if frozen {
       moveX = 0
       moveY = 0
       if state == .tracking { state = .frozen }
@@ -232,9 +309,52 @@ final class MouseEngine {
     if s.invertX { cursorX = -cursorX }
     if s.invertY { cursorY = -cursorY }
 
+    // Motion sensors: subtract the camera's swing when the phone turns, fill in when the camera
+    // loses track, or track alone on surfaces the camera can't see. Everything here is in tracker
+    // pixels along cursor axes, before gain.
+    let role: InertialTracker.Role
+    switch (s.motionSource, state) {
+    case _ where frozen:
+      role = .hold
+    case (.sensors, _):
+      // The camera's lift check is unreliable on surfaces it can't see; the sensors' own lift
+      // guard takes over.
+      role = .fill
+    case (_, .lifted):
+      role = .hold
+    case (.cameraAndSensors, .lost):
+      role = .fill
+    default:
+      role = .observe
+    }
+    let sensorStep = inertial.process(motion.drain(), role: role)
+    var cameraStep = SIMD2(cursorX, cursorY)
+    let yaw = inertial.yawChange(from: seconds - dt, to: seconds)
+    updateRotationCalibration(now: start, yaw: yaw, step: cameraStep, tracking: state == .tracking, requested: calibrateRotation)
+    // Below about 3°/s, gyro noise would only add creep.
+    if s.rotationCompensation && s.rotationCalibrated && state == .tracking && abs(yaw) / dt > 0.05 {
+      cameraStep -= yaw * SIMD2(s.rotationVectorX, s.rotationVectorY)
+    }
+    inertial.observeCamera(cameraStep, dt: dt, time: seconds, valid: role == .observe && state == .tracking)
+
+    let step: SIMD2<Double>
+    switch role {
+    case .observe:
+      step = cameraStep
+    case .fill:
+      step = sensorStep
+      state = .inertial
+    case .hold:
+      step = .zero
+    }
+    cursorX = step.x
+    cursorY = step.y
+
     let magnitude = (cursorX * cursorX + cursorY * cursorY).squareRoot()
     speed += (magnitude / dt - speed) * 0.2
-    let factor = s.gain * (1 + s.acceleration * min(speed / 1000, 4))
+    // Over Bluetooth, the computer applies its own pointer acceleration; ours would stack on top.
+    let acceleration = s.transport == .wifi ? s.acceleration : 0
+    let factor = s.gain * (1 + acceleration * min(speed / 1000, 4))
     cursorX *= factor
     cursorY *= factor
 
@@ -243,16 +363,65 @@ final class MouseEngine {
       positionY += cursorY
       return makePacketLocked()
     }
-    sender.send(packet.encode())
+    switch s.transport {
+    case .bluetooth:
+      if cursorX != 0 || cursorY != 0 {
+        bluetooth.move(dx: cursorX, dy: cursorY)
+      }
+    case .wifi:
+      sender.send(packet.encode())
+    }
 
     processMillis += ((CACurrentMediaTime() - start) * 1000 - processMillis) * 0.05
-    publishIfDue(start, frame: frame, state: state, peak: result?.peak ?? 0, showPreview: s.showTrackerView)
+    publishIfDue(start, frame: frame, state: state, peak: result?.peak ?? 0, settings: s)
   }
 
   private func rekey() {
     correlator.promoteCurrentToKey()
     emittedX = 0
     emittedY = 0
+  }
+
+  /// With the palm still, twisting the phone moves the camera only because it sits off the pivot.
+  /// A least-squares fit of camera motion against gyro yaw gives the camera's swing per radian.
+  private func updateRotationCalibration(now: CFTimeInterval, yaw: Double, step: SIMD2<Double>, tracking: Bool, requested: Bool) {
+    if requested {
+      calibration = RotationCalibration(startsAt: now + 2, endsAt: now + 5)
+    }
+    guard var run = calibration else {
+      if now > calibrationMessageUntil {
+        calibrationMessage = nil
+      }
+      return
+    }
+    if now < run.startsAt {
+      calibrationMessage = "Rotation calibration\nKeep your palm still on the desk… \(Int((run.startsAt - now).rounded(.up)))"
+      return
+    }
+    if now < run.endsAt {
+      calibrationMessage = "Twist the phone back and forth around your palm… \(Int((run.endsAt - now).rounded(.up)))"
+      run.frames += 1
+      if tracking {
+        run.trackedFrames += 1
+        run.yawSquared += yaw * yaw
+        run.yawTimesStep += yaw * step
+      }
+      calibration = run
+      return
+    }
+
+    calibration = nil
+    calibrationMessageUntil = now + 4
+    guard run.yawSquared > 0.005, run.trackedFrames * 2 > run.frames else {
+      calibrationMessage = "Calibration failed. Twist further, with the camera on a surface it can track."
+      return
+    }
+    let vector = run.yawTimesStep / run.yawSquared
+    let millimeters = simd_length(vector) / inertial.scale * 1000
+    calibrationMessage = "Rotation calibrated: the pivot is about \(Int(millimeters.rounded())) mm from the camera."
+    DispatchQueue.main.async { [weak self] in
+      self?.onRotationCalibrated?(vector)
+    }
   }
 
   /// The baseline rises quickly and falls slowly while on the desk, and drifts very slowly while
@@ -272,7 +441,7 @@ final class MouseEngine {
     return MousePacket(buttons: buttons, session: session, seq: seq, x: positionX, y: positionY)
   }
 
-  private func publishIfDue(_ now: CFTimeInterval, frame: FrameSampler.Frame, state: TrackState, peak: Float, showPreview: Bool) {
+  private func publishIfDue(_ now: CFTimeInterval, frame: FrameSampler.Frame, state: TrackState, peak: Float, settings s: Settings) {
     guard now - lastPublish >= 1.0 / 15 else { return }
     lastPublish = now
 
@@ -288,9 +457,14 @@ final class MouseEngine {
     snapshot.baseSharpness = baseSharpness
     (snapshot.x, snapshot.y) = lock.withLock { (positionX, positionY) }
     snapshot.lensPosition = camera.lensPosition
-    snapshot.linkStatus = sender.status
+    snapshot.linkStatus = s.transport == .bluetooth ? bluetooth.status : sender.status
     snapshot.thermal = ProcessInfo.processInfo.thermalState
-    snapshot.preview = showPreview ? sampler.makePreview() : nil
+    snapshot.preview = s.showTrackerView ? sampler.makePreview() : nil
+    snapshot.sensorRate = inertial.sampleRate
+    snapshot.millimetersPerPixel = 1000 / inertial.scale
+    snapshot.learnedStrokes = inertial.learnedStrokes
+    snapshot.sensorAgreement = inertial.agreement
+    snapshot.calibrationMessage = calibrationMessage
 
     DispatchQueue.main.async { [weak self] in
       self?.onSnapshot?(snapshot)

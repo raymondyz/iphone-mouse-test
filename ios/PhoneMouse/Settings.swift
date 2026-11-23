@@ -14,11 +14,48 @@ enum CameraChoice: String, Codable, CaseIterable, Identifiable {
   }
 }
 
+enum Transport: String, Codable, CaseIterable, Identifiable {
+  /// The phone pairs with the computer as a Bluetooth mouse. Nothing runs on the computer.
+  case bluetooth
+  /// UDP to the receiver in mac/. Kept as a fallback and for debugging.
+  case wifi
+
+  var id: String { rawValue }
+
+  var label: String {
+    switch self {
+    case .bluetooth: return "Bluetooth mouse"
+    case .wifi: return "Wi-Fi receiver"
+    }
+  }
+}
+
+enum MotionSource: String, Codable, CaseIterable, Identifiable {
+  /// The camera tracks; the motion sensors fill in when it loses track.
+  case cameraAndSensors
+  case camera
+  /// For surfaces the camera can't track at all, like glass. Coarse: no slow, steady motion.
+  case sensors
+
+  var id: String { rawValue }
+
+  var label: String {
+    switch self {
+    case .cameraAndSensors: return "Camera + motion sensors"
+    case .camera: return "Camera only"
+    case .sensors: return "Motion sensors only"
+    }
+  }
+}
+
 /// Every knob in the app. Saved to UserDefaults on each change.
 struct Settings: Codable, Equatable {
   // Link
+  var transport = Transport.bluetooth
   var host = ""
   var port = 9876
+  /// Shortest time between Bluetooth motion reports. Button changes always go out at once.
+  var reportIntervalMillis = 8.0
 
   // Camera
   var camera = CameraChoice.ultraWide
@@ -48,6 +85,15 @@ struct Settings: Codable, Equatable {
   var maxFingerRadius = 45.0
   /// Draw a circle under every touch, colored by how it was classified.
   var showTouches = true
+
+  // Motion sensors
+  var motionSource = MotionSource.cameraAndSensors
+  /// Subtract the camera's swing when the phone turns. Needs Calibrate rotation first.
+  var rotationCompensation = false
+  var rotationCalibrated = false
+  /// Camera motion per radian of yaw, in tracker pixels along cursor axes, from Calibrate rotation.
+  var rotationVectorX = 0.0
+  var rotationVectorY = 0.0
 
   // Cursor
   /// Cursor points per tracker pixel.

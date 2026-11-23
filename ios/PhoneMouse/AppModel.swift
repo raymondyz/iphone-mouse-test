@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var cameraInfo = CameraInfo()
   @Published private(set) var buttons: Set<MouseButton> = []
   @Published private(set) var touchStats = TouchStats()
+  @Published private(set) var hosts: [BluetoothMouse.HostCandidate] = []
+  @Published private(set) var hostLink = BluetoothMouse.HostLink()
   /// Recent dot positions in phone points, relative to the canvas center.
   @Published private(set) var trail: [CGPoint] = []
   @Published private(set) var errorMessage: String?
@@ -34,6 +36,19 @@ final class AppModel: ObservableObject {
     }
     engine.onError = { [weak self] message in
       self?.errorMessage = message
+    }
+    engine.onHostsChanged = { [weak self] hosts in
+      self?.hosts = hosts
+    }
+    engine.onHostLinkChanged = { [weak self] link in
+      self?.hostLink = link
+    }
+    engine.onRotationCalibrated = { [weak self] vector in
+      guard let self else { return }
+      self.settings.rotationVectorX = vector.x
+      self.settings.rotationVectorY = vector.y
+      self.settings.rotationCalibrated = true
+      self.settings.rotationCompensation = true
     }
   }
 

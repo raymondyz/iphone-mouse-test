@@ -8,19 +8,68 @@ struct SettingsView: View {
     NavigationStack {
       Form {
         Section {
-          TextField("Mac IP address", text: $model.settings.host)
-            .keyboardType(.numbersAndPunctuation)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-          TextField("Port", value: $model.settings.port, format: .number.grouping(.never))
-            .keyboardType(.numberPad)
+          Picker("Connection", selection: $model.settings.transport) {
+            ForEach(Transport.allCases) { transport in
+              Text(transport.label).tag(transport)
+            }
+          }
+          switch model.settings.transport {
+          case .bluetooth:
+            SliderRow(title: "Report interval", value: $model.settings.reportIntervalMillis, range: 4...20) { "\(Int($0.rounded())) ms" }
+          case .wifi:
+            TextField("Mac IP address", text: $model.settings.host)
+              .keyboardType(.numbersAndPunctuation)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+            TextField("Port", value: $model.settings.port, format: .number.grouping(.never))
+              .keyboardType(.numberPad)
+          }
           Text(model.snapshot.linkStatus)
             .font(.footnote)
             .foregroundStyle(.secondary)
         } header: {
-          Text("Mac")
+          Text("Connection")
         } footer: {
-          Text("The receiver prints the Mac's addresses when it starts.")
+          switch model.settings.transport {
+          case .bluetooth:
+            Text("Most computers: open their Bluetooth settings, connect to \(BluetoothMouse.name), and accept the pairing request on the phone. A Mac on the same Apple ID as this phone won't list it; use Find Mac below. Nothing needs to run on the computer.")
+          case .wifi:
+            Text("Run the receiver in mac/ on the Mac. It prints the addresses to enter here.")
+          }
+        }
+
+        if model.settings.transport == .bluetooth {
+          Section {
+            HStack {
+              Text(model.hostLink.name ?? "No Mac chosen")
+              Spacer()
+              Text(hostLinkLabel)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+            }
+            if model.hostLink.name != nil {
+              Button("Forget this Mac", role: .destructive) { model.engine.forgetHost() }
+            }
+            Button(model.hostLink.scanning ? "Scanning…" : "Find Mac") { model.engine.findHosts() }
+              .disabled(model.hostLink.scanning)
+            ForEach(model.hosts) { host in
+              Button {
+                model.engine.connectHost(host.id)
+              } label: {
+                HStack {
+                  Text(host.name)
+                    .foregroundStyle(.primary)
+                  Spacer()
+                  Text(host.rssi == 0 ? "already linked" : "\(host.rssi) dBm")
+                    .foregroundStyle(.secondary)
+                }
+              }
+            }
+          } header: {
+            Text("Mac on the same Apple ID")
+          } footer: {
+            Text("A Mac signed in to the same Apple ID as this phone is already paired with it through iCloud, so it never lists \(BluetoothMouse.name) in its Bluetooth settings. Connect from here instead: tap Find Mac, then tap your Mac. The nearest devices are at the top. The phone reconnects to it every time the app opens.")
+          }
         }
 
         Section("Camera") {
@@ -86,6 +135,31 @@ struct SettingsView: View {
         }
 
         Section {
+          Picker("Motion source", selection: $model.settings.motionSource) {
+            ForEach(MotionSource.allCases) { source in
+              Text(source.label).tag(source)
+            }
+          }
+          Toggle("Rotation compensation", isOn: $model.settings.rotationCompensation)
+            .disabled(!model.settings.rotationCalibrated)
+          Button(model.settings.rotationCalibrated ? "Recalibrate rotation" : "Calibrate rotation") {
+            dismiss()
+            model.engine.startRotationCalibration()
+          }
+          HStack {
+            Text("Learned scale")
+            Spacer()
+            Text(scaleSummary)
+              .foregroundStyle(.secondary)
+          }
+          Button("Reset learned scale") { model.engine.resetSensorScale() }
+        } header: {
+          Text("Motion sensors")
+        } footer: {
+          Text("The accelerometer takes over when the camera loses track (the state shows INERTIAL), and can track alone on glass and other surfaces the camera can't see. It's coarse: it senses starts and stops, not slow, steady motion, so fine pointing still needs the camera. The scale between the two is learned from your normal camera-tracked moves. Rotation compensation uses the gyro to stop the cursor drifting when you turn the phone. To calibrate it, keep your palm still and twist the phone back and forth for 3 seconds.")
+        }
+
+        Section {
           SliderRow(title: "Gain", value: $model.settings.gain, range: 0.25...20, logScale: true) { String(format: "%.2f", $0) }
           SliderRow(title: "Acceleration", value: $model.settings.acceleration, range: 0...2) { String(format: "%.2f", $0) }
           Toggle("Swap axes", isOn: $model.settings.swapAxes)
@@ -94,7 +168,7 @@ struct SettingsView: View {
         } header: {
           Text("Cursor")
         } footer: {
-          Text("If the dot moves the wrong way when you slide the phone, fix it here.")
+          Text("If the dot moves the wrong way when you slide the phone, fix it here. Acceleration only applies over Wi-Fi: as a Bluetooth mouse, the Mac applies its own (System Settings › Mouse › Tracking speed).")
         }
 
         Section("Display") {
@@ -118,6 +192,21 @@ struct SettingsView: View {
           Button("Done") { dismiss() }
         }
       }
+    }
+  }
+
+  private var scaleSummary: String {
+    let snapshot = model.snapshot
+    let strokes = snapshot.learnedStrokes == 1 ? "1 stroke" : "\(snapshot.learnedStrokes) strokes"
+    return String(format: "%.3f mm/px, ", snapshot.millimetersPerPixel) + strokes
+  }
+
+  private var hostLinkLabel: String {
+    switch model.hostLink.state {
+    case .none: return model.hostLink.name == nil ? "" : "Not connected"
+    case .connecting: return "Connecting…"
+    case .connected: return "Linked"
+    case .failed(let message): return message
     }
   }
 

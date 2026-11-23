@@ -1,16 +1,53 @@
 # Phone Mouse
 
-Turns an iPhone into an optical mouse for a Mac. The phone's camera watches the desk, works out how far the phone moved between frames, and sends that to a small receiver on the Mac, which moves the cursor. Touch zones on the screen are the buttons.
+Turns an iPhone into an optical mouse. The phone's camera watches the desk and works out how far the phone moved between frames. The phone then pairs with the computer as an ordinary Bluetooth mouse, so nothing needs to be installed on the computer. Touch zones on the screen are the buttons.
 
-This is the rough prototype from [docs/phone-mouse-prototype-plan.md](docs/phone-mouse-prototype-plan.md), meant to be judged by feel. Measured testing comes later: see [docs/phone-mouse-test-plan.md](docs/phone-mouse-test-plan.md).
+This is the rough prototype from [docs/phone-mouse-prototype-plan.md](docs/phone-mouse-prototype-plan.md), meant to be judged by feel. Measured testing comes later: see [docs/phone-mouse-test-plan.md](docs/phone-mouse-test-plan.md). How the phone can pose as a Bluetooth mouse at all is in [docs/iphone-bluetooth-hid-findings.md](docs/iphone-bluetooth-hid-findings.md).
 
 | Path | What it is |
 | --- | --- |
-| [ios/](ios/) | iPhone app (Xcode project): camera tracking, touch buttons, sends motion over UDP |
-| [mac/](mac/) | Mac receiver (Swift package): receives the packets and posts mouse events |
-| [docs/](docs/) | Prototype plan and test plan |
+| [ios/](ios/) | iPhone app (Xcode project): camera tracking, touch buttons, and the Bluetooth mouse |
+| [mac/](mac/) | Optional Wi-Fi receiver (Swift package), kept as a fallback and for debugging |
+| [docs/](docs/) | Prototype plan, test plan, and the Bluetooth findings |
 
-## Run the Mac receiver
+## Run the iPhone app
+
+1. Open `ios/PhoneMouse.xcodeproj` in Xcode.
+2. Select the PhoneMouse target, open Signing & Capabilities, and pick your team. If Xcode says the bundle ID `com.raymond.PhoneMouse` is taken, change it to anything unique.
+3. Plug in the iPhone, pick it as the run destination, and press Run. The phone needs Developer Mode on (Settings › Privacy & Security).
+4. Allow Bluetooth and camera access when asked.
+
+Debug builds compile Swift with `-O`, because the tracker runs on every frame and is much slower unoptimized.
+
+## Connect it to the computer
+
+Keep the app open on the phone. How you connect depends on whether the computer is a Mac signed in to the same Apple ID as the phone.
+
+**Mac on the same Apple ID.** The two are already paired through iCloud, so the Mac never lists Phone Mouse in its Bluetooth settings. Connect from the phone instead:
+
+1. On the phone, open Settings (the gear), then under **Mac on the same Apple ID** tap **Find Mac**.
+2. Tap your Mac in the list. The nearest devices are at the top; if your Mac shows no name, pick the strongest "Unnamed Apple device".
+3. The readout goes from `Linked to …` to `Connected over Bluetooth`. Slide the phone, and the cursor moves.
+
+The phone remembers that Mac and reconnects to it every time the app opens.
+
+**Any other computer** (a Mac on another Apple ID, Windows, Linux, iPad):
+
+1. Open the computer's Bluetooth settings. **Phone Mouse** appears in the list of nearby devices; connect to it.
+2. Accept the pairing request on the phone.
+3. The readout should say `Connected over Bluetooth`.
+
+Pairing is needed once; after that the computer reconnects whenever the app is open. The phone is only a mouse while the app is in the foreground, because the camera needs that anyway.
+
+To check from a Mac whether the phone is advertising at all, run `swift mac/tools/ble_scan.swift`. The phone shows up as `Phone Mouse` with service `1812`.
+
+Over Bluetooth, the Mac treats the phone like any mouse. Its own acceleration and System Settings › Mouse › Tracking speed apply, so the app's Acceleration setting is ignored. Set the app's Gain and the Mac's Tracking speed by feel.
+
+**If it won't pair or keeps disconnecting:** forget the pairing on both sides. On the Mac, remove it in System Settings › Bluetooth. On the phone, find the Mac in Settings › Bluetooth, tap ⓘ, then Forget This Device. Then pair again. A stale pairing on either side causes disconnects that only this fixes.
+
+## Wi-Fi fallback: the Mac receiver
+
+If Bluetooth doesn't work on a computer, switch the phone to **Wi-Fi receiver** in Settings › Connection and run the receiver on the Mac:
 
 ```sh
 cd mac
@@ -19,21 +56,11 @@ swift run -c release
 
 On first run, macOS asks for Accessibility access for the app you ran it from: Terminal, iTerm or VS Code. Turn it on in System Settings › Privacy & Security › Accessibility, then quit and restart the receiver. Without it, macOS silently ignores the cursor events.
 
-The receiver prints the Mac's IP addresses. It listens on UDP port 9876; use `swift run -c release phone-mouse-receiver --port 9000` to change that.
-
-To check the receiver without the phone, run `python3 mac/tools/fake_phone.py` in a second terminal. It sends the same packets the phone does, and the cursor should trace two circles.
-
-## Run the iPhone app
-
-1. Open `ios/PhoneMouse.xcodeproj` in Xcode.
-2. Select the PhoneMouse target, open Signing & Capabilities, and pick your team. If Xcode says the bundle ID `com.raymond.PhoneMouse` is taken, change it to anything unique.
-3. Plug in the iPhone, pick it as the run destination, and press Run. The phone needs Developer Mode on (Settings › Privacy & Security).
-4. Allow camera and local network access when asked.
-5. Tap the gear (top center) and enter one of the Mac's IP addresses from the receiver.
-
-Debug builds compile Swift with `-O`, because the tracker runs on every frame and is much slower unoptimized.
+The receiver prints the Mac's IP addresses; enter one in the phone's settings. It listens on UDP port 9876; use `swift run -c release phone-mouse-receiver --port 9000` to change that. To check the receiver without the phone, run `python3 mac/tools/fake_phone.py` in a second terminal, and the cursor should trace two circles.
 
 If the network blocks traffic between devices, as campus Wi-Fi often does, turn on Personal Hotspot and plug the phone into the Mac. The receiver then lists an address on the phone's network (usually `172.20.10.x`); use that one.
+
+The Wi-Fi link is also useful for telling problems apart: if the cursor feels wrong over Bluetooth but fine over Wi-Fi, the Bluetooth link is to blame, not the tracking.
 
 ## Using it
 
@@ -48,11 +75,14 @@ The readout, top to bottom:
 
 | Line | Meaning |
 | --- | --- |
-| State | `TRACKING`, `LOST` (match too weak), `LIFTED`, `FROZEN` (just after a tap), or `IDLE` |
+| State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap), or `IDLE` |
 | fps · dropped · ms | Camera frame rate, frames the camera dropped, tracker time per frame |
 | peak / cutoff | Match strength from 0 to 1, and the cutoff below which motion is ignored |
 | light, sharp | Current value / on-desk baseline, used to detect lifting |
 | lens · heat | Focus lens position, and the phone's thermal state |
+| touches, finger | Touches on screen and how many are palm, touches iOS cancelled, and the size of the last click |
+| imu | Motion sensor rate, the learned scale in mm per tracker pixel, and how well sensor and camera stroke directions agree (near 1 is good) |
+| link | Bluetooth state and reports per second, or the Wi-Fi link |
 
 First things to set, following step 2 of the prototype plan:
 
@@ -61,11 +91,24 @@ First things to set, following step 2 of the prototype plan:
 3. **Direction:** slide the phone right. If the dot doesn't go right, use Swap axes, Invert X and Invert Y until it follows your hand.
 4. **Lift:** watch light and sharp as you lift the phone, and set the two lift ratios so it switches to `LIFTED` early in the lift. Tap Recalibrate with the phone on the desk if the baseline looks off.
 5. **Gain:** set by feel once the cursor moves.
+6. **Rotation:** in Settings › Motion sensors, tap Calibrate rotation. Keep your palm still on the desk, and when asked, twist the phone back and forth around it for 3 seconds. Rotation compensation then turns on, so turning the phone no longer drags the cursor sideways.
 
-## How the tracking works
+Use the phone normally for a minute on a surface the camera tracks, so the motion sensors learn their scale from your strokes. The Learned scale line in settings shows how many strokes it has used.
 
-Each frame, [FrameSampler](ios/PhoneMouse/FrameSampler.swift) shrinks a large square from the middle of the frame to 128 × 128. [PhaseCorrelator](ios/PhoneMouse/PhaseCorrelator.swift) compares it with a keyframe using FFT phase correlation, with Gaussian weighting for accurate subpixel shifts. [MouseEngine](ios/PhoneMouse/MouseEngine.swift) holds a keyframe until the image has moved 8 px, so noise at rest doesn't add up into drift. It also drops motion when the match is weak, the phone looks lifted, or a button was just pressed.
+## How it works
 
-## Wire format
+**Tracking.** Each frame, [FrameSampler](ios/PhoneMouse/FrameSampler.swift) shrinks a large square from the middle of the frame to 128 × 128. [PhaseCorrelator](ios/PhoneMouse/PhaseCorrelator.swift) compares it with a keyframe using FFT phase correlation, with Gaussian weighting for accurate subpixel shifts. [MouseEngine](ios/PhoneMouse/MouseEngine.swift) holds a keyframe until the image has moved 8 px, so noise at rest doesn't add up into drift. It also drops motion when the match is weak, the phone looks lifted, or a button was just pressed.
 
-One 32-byte UDP packet per frame, carrying the button state and the cumulative cursor position, so a lost packet costs nothing. It's defined twice, in [ios/PhoneMouse/Packet.swift](ios/PhoneMouse/Packet.swift) and [mac/Sources/PhoneMouseReceiver/Packet.swift](mac/Sources/PhoneMouseReceiver/Packet.swift). Change both together.
+**Motion sensors.** [MotionFusion](ios/PhoneMouse/MotionFusion.swift) reads the accelerometer and gyro at 100 Hz. Settings › Motion sensors picks the source:
+
+- **Camera + motion sensors** (default): when the camera loses track, for example on a flick faster than it can follow or a patch with no texture, the accelerometer takes over from the camera's last speed. The state shows `INERTIAL`.
+- **Motion sensors only:** for glass and other surfaces the camera can't see at all.
+- **Camera only.**
+
+The accelerometer senses speeding up and slowing down, not position, so its velocity resets to zero every time the phone is still. That keeps the error to a single stroke, but it also means slow, steady motion is invisible to it. It's good for bridging gaps and coarse moves, not fine pointing. Its scale is learned from strokes the camera tracked start to finish. An upward jolt is treated as a lift, so lifting to reposition doesn't move the cursor. In simulation, a flick the camera lost halfway came out within 5%, and sensor-only 6 cm strokes within 6%. Expect worse on a real desk.
+
+The gyro powers rotation compensation. The camera sits in a corner of the phone, so turning the phone swings it in an arc. After Calibrate rotation, that swing is subtracted using the gyro.
+
+**Bluetooth.** [BluetoothMouse](ios/PhoneMouse/BluetoothMouse.swift) publishes a standard HID-over-GATT mouse, writing every UUID in long 128-bit form to get past iOS's block on the HID service. Its layout follows darwin-bt-remote. Each report is 6 bytes: buttons, 16-bit X and Y, and a wheel. Motion is added up and sent at most once per report interval (8 ms by default, in Settings › Connection), so reports never queue up and add lag. Button changes go out at once, each in its own report, so a quick tap can't be merged away.
+
+**Wi-Fi.** One 32-byte UDP packet per frame, carrying the button state and the cumulative cursor position, so a lost packet costs nothing. It's defined twice, in [ios/PhoneMouse/Packet.swift](ios/PhoneMouse/Packet.swift) and [mac/Sources/PhoneMouseReceiver/Packet.swift](mac/Sources/PhoneMouseReceiver/Packet.swift). Change both together.

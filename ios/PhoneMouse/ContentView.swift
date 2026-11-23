@@ -95,6 +95,15 @@ private struct PalmArea: View {
   var body: some View {
     ZStack {
       TrailCanvas(trail: model.trail)
+      if let message = model.snapshot.calibrationMessage {
+        Text(message)
+          .font(.system(size: 20, weight: .semibold))
+          .multilineTextAlignment(.center)
+          .foregroundStyle(.white)
+          .padding(16)
+          .background(Color.purple.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
+          .padding(24)
+      }
       VStack(alignment: .leading) {
         HStack(alignment: .top) {
           StatsPanel(model: model)
@@ -157,6 +166,7 @@ private struct StatsPanel: View {
       line("lens \(format(Double(snapshot.lensPosition)))  \(thermalLabel(snapshot.thermal))")
       line("touches \(touches.active)  palm \(touches.ignored)  cancelled \(touches.cancelled)")
       line("finger \(Int(touches.lastFingerRadius.rounded())) / \(Int(model.settings.maxFingerRadius.rounded())) pt")
+      line("imu \(Int(snapshot.sensorRate.rounded())) Hz  \(format(snapshot.millimetersPerPixel, 3)) mm/px  agree \(format(snapshot.sensorAgreement))")
       line("\(info.name) \(info.width)×\(info.height) @ \(Int(info.fps.rounded()))")
       line(snapshot.linkStatus)
       if let error = model.errorMessage {
@@ -186,6 +196,7 @@ private struct StatsPanel: View {
     case .lifted: return .yellow
     case .lost: return .red
     case .idle: return .gray
+    case .inertial: return .purple
     }
   }
 

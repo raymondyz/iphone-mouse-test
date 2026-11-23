@@ -179,6 +179,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Your computer sees the phone as a Bluetooth mouse.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -210,6 +211,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Phone Mouse";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Your computer sees the phone as a Bluetooth mouse.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera watches the desk to track how the phone moves.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Motion and clicks are sent to the receiver on your Mac.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
