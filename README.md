@@ -66,7 +66,7 @@ The Wi-Fi link is also useful for telling problems apart: if the cursor feels wr
 
 Hold the phone face up with its top pointing away from you.
 
-- **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags.
+- **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags. After a press, the cursor holds still until the phone clearly moves, and after a click it keeps holding through the double-click time, so the tap's nudge on the phone can't break up a double- or triple-click. Settings › Buttons sets how far (Click hold) and how long (Hold after click).
 - **Strip between them:** the scroll wheel. Tap it to middle-click, or swipe up and down along it to scroll. The cursor holds still while you scroll, so the swipe's push on the phone doesn't move it.
 - **Everything below:** palm rest. Touches there never click, and neither does any contact bigger than a fingertip, anywhere on the screen. It shows a dot that follows the tracked motion, a readout, and what the tracker sees.
 - **Touch circles:** green touches click, blue ones scroll, gray ones are ignored as palm, and red ones were too big. Settings › Buttons sets the button area, the largest touch that still counts as a finger, and turns the circles off.
@@ -76,7 +76,7 @@ The readout, top to bottom:
 
 | Line | Meaning |
 | --- | --- |
-| State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap, or while scrolling), or `IDLE` |
+| State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap, or while scrolling), `HELD` (the click hold: after a press, until the phone clearly moves), or `IDLE` |
 | fps · dropped · ms | Camera frame rate, frames the camera dropped, tracker time per frame |
 | peak / cutoff | Match strength from 0 to 1, and the cutoff below which motion is ignored |
 | light, sharp | Brightness, and sharpness / how sharp it was just before the last lift |

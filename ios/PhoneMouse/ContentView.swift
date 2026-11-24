@@ -228,6 +228,7 @@ private struct StatsPanel: View {
     case .lost: return .red
     case .idle: return .gray
     case .inertial: return .purple
+    case .held: return .teal
     }
   }
 

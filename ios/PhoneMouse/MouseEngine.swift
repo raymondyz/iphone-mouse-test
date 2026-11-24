@@ -16,6 +16,8 @@ enum TrackState: String {
   case frozen
   /// The motion sensors are supplying the motion.
   case inertial
+  /// After a click: the cursor holds still until the phone clearly moves.
+  case held
 }
 
 /// What the UI shows, published about 15 times a second.
@@ -86,8 +88,14 @@ final class MouseEngine {
   private let lock = NSLock()
   private var settings = Settings()
   private var buttons: UInt8 = 0
-  /// Last button press or wheel touch. The cursor holds still for `freezeMillis` after it.
+  /// Last button press or release, or wheel touch. The cursor holds still for `freezeMillis` after it.
   private var lastTouch: CFTimeInterval = 0
+  /// Click hold: counts presses, so the frame queue knows to measure from zero again.
+  private var holdPress = 0
+  /// The click hold lasts until then: for good while a button is down, and a moment after a click.
+  private var holdUntil: CFTimeInterval = 0
+  /// The phone moved past the click hold since the last press: a drag, not a click.
+  private var holdBroken = false
   /// Wheel travel short of a whole notch, in notches.
   private var scrollRemainder = 0.0
   /// Notches scrolled since launch, wrapping, for the Wi-Fi packet.
@@ -105,6 +113,10 @@ final class MouseEngine {
   // Frame queue only.
   private var emittedX: Float = 0
   private var emittedY: Float = 0
+  /// How far the phone moved since the last press, while the click hold is on, in tracker pixels
+  /// along cursor axes.
+  private var holdOffset = SIMD2<Double>.zero
+  private var holdPressSeen = 0
   private var settleFrames = 0
   private var lastPresentationTime = 0.0
   private var fps = 0.0
@@ -179,11 +191,20 @@ final class MouseEngine {
   func setButton(_ button: MouseButton, down: Bool) {
     let bit = UInt8(1) << UInt8(button.rawValue)
     let (packet, transport) = lock.withLock { () -> (MousePacket, Transport) in
+      let now = CACurrentMediaTime()
+      // Letting go jolts the phone too.
+      lastTouch = now
       if down {
         buttons |= bit
-        lastTouch = CACurrentMediaTime()
+        holdPress += 1
+        holdBroken = false
+        holdUntil = .infinity
       } else {
         buttons &= ~bit
+        // After a click, keep holding through the double-click time. After a drag, don't.
+        if buttons == 0 {
+          holdUntil = holdBroken ? 0 : now + settings.clickHoldMillis / 1000
+        }
       }
       return (makePacketLocked(), settings.transport)
     }
@@ -260,12 +281,12 @@ final class MouseEngine {
 
   private func handleFrame(_ pixelBuffer: CVPixelBuffer, _ time: CMTime) {
     let start = CACurrentMediaTime()
-    let (s, touchTime, calibrateRotation, resetScale) = lock.withLock {
-      () -> (Settings, CFTimeInterval, Bool, Bool) in
+    let (s, touchTime, holding, press, calibrateRotation, resetScale) = lock.withLock {
+      () -> (Settings, CFTimeInterval, Bool, Int, Bool, Bool) in
       let requests = (rotationCalibrationRequested, scaleResetRequested)
       rotationCalibrationRequested = false
       scaleResetRequested = false
-      return (settings, lastTouch, requests.0, requests.1)
+      return (settings, lastTouch, !holdBroken && start < holdUntil, holdPress, requests.0, requests.1)
     }
     if resetScale {
       inertial.resetScale()
@@ -333,10 +354,9 @@ final class MouseEngine {
       rekey()
     }
 
-    if frozen {
-      moveX = 0
-      moveY = 0
-      if state == .tracking { state = .frozen }
+    // The motion is still measured while frozen, for the click hold, but not sent.
+    if frozen && state == .tracking {
+      state = .frozen
     }
 
     // Image axes to cursor axes, for the back camera with the phone face up and its top pointing
@@ -373,7 +393,7 @@ final class MouseEngine {
     }
     inertial.observeCamera(cameraStep, dt: dt, time: seconds, valid: role == .observe && state == .tracking)
 
-    let step: SIMD2<Double>
+    var step: SIMD2<Double>
     switch role {
     case .observe:
       step = cameraStep
@@ -382,6 +402,31 @@ final class MouseEngine {
       state = .inertial
     case .hold:
       step = .zero
+    }
+
+    // Click hold: from a press until a moment after the click, the cursor stays put unless the
+    // phone clearly moves, so a tap's nudge can't move it between the clicks of a double-click.
+    // Motion inside the hold is dropped, not saved up, so the cursor never jumps when it ends.
+    if holding && s.clickHoldPixels > 0 {
+      if press != holdPressSeen {
+        holdPressSeen = press
+        holdOffset = .zero
+      }
+      // Measured from where the phone was at the press, so a push and its spring-back cancel.
+      holdOffset += state == .frozen ? cameraStep : step
+      if simd_length(holdOffset) > s.clickHoldPixels {
+        // A deliberate move or a drag: let it through from here on.
+        lock.withLock {
+          if holdPress == press {
+            holdBroken = true
+          }
+        }
+      } else {
+        step = .zero
+        if state == .tracking || state == .inertial {
+          state = .held
+        }
+      }
     }
     cursorX = step.x
     cursorY = step.y

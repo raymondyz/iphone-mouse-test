@@ -72,8 +72,8 @@ struct Settings: Codable, Equatable {
   var confidenceThreshold = 0.15
   /// Motion smaller than this, in tracker pixels, is held back until it adds up.
   var deadband = 0.1
-  /// Hold the cursor still this long after a button press or wheel swipe, so the touch's push on
-  /// the phone doesn't nudge it.
+  /// Hold the cursor still this long after a button press or release or a wheel swipe, so the
+  /// touch's push on the phone doesn't nudge it.
   var freezeMillis = 30.0
 
   // Lift
@@ -91,6 +91,12 @@ struct Settings: Codable, Equatable {
   var maxFingerRadius = 45.0
   /// Draw a circle under every touch, colored by how it was classified.
   var showTouches = true
+  /// After a press, the cursor holds still until the phone has moved this far from where it was,
+  /// in tracker pixels, so a tap's nudge can't move it between the clicks of a double-click.
+  /// 0 turns the hold off.
+  var clickHoldPixels = 3.0
+  /// After a click, the hold lasts this long. Match it to the computer's double-click speed.
+  var clickHoldMillis = 500.0
 
   // Scroll wheel
   /// Width of the wheel strip between L and R, as a share of screen width.

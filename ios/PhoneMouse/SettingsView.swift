@@ -107,10 +107,12 @@ struct SettingsView: View {
           SliderRow(title: "Button area", value: $model.settings.buttonAreaFraction, range: 0.25...0.7) { "top \(Int(($0 * 100).rounded()))%" }
           SliderRow(title: "Max finger size", value: $model.settings.maxFingerRadius, range: 15...100) { "\(Int($0.rounded())) pt" }
           Toggle("Show touches", isOn: $model.settings.showTouches)
+          SliderRow(title: "Click hold", value: $model.settings.clickHoldPixels, range: 0...10) { $0 < 0.05 ? "off" : String(format: "%.1f px", $0) }
+          SliderRow(title: "Hold after click", value: $model.settings.clickHoldMillis, range: 100...2000, logScale: true) { "\(Int($0.rounded())) ms" }
         } header: {
           Text("Buttons")
         } footer: {
-          Text("Only fingertip-sized touches that start in the button area click. Anything below it, and any contact bigger than the max finger size, is ignored as palm. Show touches circles each touch: green clicks, blue scrolls, gray is ignored, red was too big.")
+          Text("Only fingertip-sized touches that start in the button area click. Anything below it, and any contact bigger than the max finger size, is ignored as palm. Show touches circles each touch: green clicks, blue scrolls, gray is ignored, red was too big.\n\nTapping nudges the phone, which can move the cursor between the clicks of a double-click and spoil it. After a press, the cursor holds still until the phone moves more than Click hold, in tracker pixels (about 0.15 mm each), and after a click it keeps holding for Hold after click. Set that to the Mac's double-click speed (500 ms by default). Raise Click hold if double-clicks still fail; lower it if the cursor feels sticky after clicking.")
         }
 
         Section {
