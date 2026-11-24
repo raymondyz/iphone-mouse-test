@@ -28,6 +28,11 @@ struct EngineSnapshot {
   var state = TrackState.idle
   var peak: Float = 0
   var brightness: Float = 0
+  /// Tracker match strength with the phone at rest, nil if it hasn't been at rest lately.
+  var restPeak: Double?
+  /// Exposure, ISO and torch in use, and whether auto light chose them.
+  var light = CameraLight(exposureMicros: 0, iso: 0, torchLevel: 0)
+  var autoLight = false
   var sharpness: Float = 0
   /// How sharp the image was on the desk just before the last lift.
   var referenceSharpness: Float = 0
@@ -76,6 +81,7 @@ final class MouseEngine {
   private let correlator = PhaseCorrelator(n: MouseEngine.trackerSize)
   private let scaleEstimator = ScaleEstimator(n: MouseEngine.trackerSize)
   private let liftDetector = LiftDetector()
+  private let lightController = LightController()
   private let sender = UDPSender()
   private let bluetooth = BluetoothMouse()
   private let session = UInt32.random(in: 1...UInt32.max)
@@ -83,6 +89,8 @@ final class MouseEngine {
   private let rekeyDistance: Float = 8
   /// Frames to ignore after setting the phone down.
   private let settleFrameCount = 3
+  /// The phone counts as at rest after this many frames in a row of barely moving.
+  private let restFrameCount = 4
 
   // Shared between threads, guarded by `lock`.
   private let lock = NSLock()
@@ -117,6 +125,12 @@ final class MouseEngine {
   /// along cursor axes.
   private var holdOffset = SIMD2<Double>.zero
   private var holdPressSeen = 0
+  /// Last frame's shift from the keyframe, nil after re-keying from scratch.
+  private var lastOffset: SIMD2<Float>?
+  private var restFrames = 0
+  /// Tracker match strength with the phone at rest, averaged, and when it was last measured.
+  private var restPeak: Double?
+  private var restPeakTime = 0.0
   private var settleFrames = 0
   private var lastPresentationTime = 0.0
   private var fps = 0.0
@@ -342,11 +356,23 @@ final class MouseEngine {
           emittedX = result.dx
           emittedY = result.dy
         }
+        // At rest, only noise and flicker spoil the match, so its strength shows whether the
+        // image has enough light for auto light.
+        let offset = SIMD2(result.dx, result.dy)
+        let still = lastOffset.map { simd_length(offset - $0) < 0.05 } ?? false
+        restFrames = still ? restFrames + 1 : 0
+        lastOffset = offset
+        if restFrames >= restFrameCount {
+          let sample = Double(correlator.wholePixelPeak(result))
+          restPeak = restPeak.map { $0 + (sample - $0) * min(dt / 0.3, 1) } ?? sample
+          restPeakTime = seconds
+        }
         let distance = (result.dx * result.dx + result.dy * result.dy).squareRoot()
         if distance > rekeyDistance || result.peak < 2 * threshold {
           correlator.promoteCurrentToKey()
           emittedX -= result.dx
           emittedY -= result.dy
+          lastOffset = .zero
         }
       }
     } else {
@@ -358,6 +384,8 @@ final class MouseEngine {
     if frozen && state == .tracking {
       state = .frozen
     }
+    // Lifted or just set down, the image isn't of the desk at its usual distance.
+    updateLight(s, time: seconds, brightness: frame.brightness, paused: lifted || settleFrames > 0)
 
     // Image axes to cursor axes, for the back camera with the phone face up and its top pointing
     // away from you. The toggles fix it if this guess is wrong for your phone.
@@ -461,6 +489,33 @@ final class MouseEngine {
     correlator.promoteCurrentToKey()
     emittedX = 0
     emittedY = 0
+    lastOffset = nil
+    restFrames = 0
+  }
+
+  /// Runs auto light, or stops it when it's turned off.
+  private func updateLight(_ s: Settings, time: Double, brightness: Float, paused: Bool) {
+    guard s.autoLight else {
+      lightController.stop()
+      return
+    }
+    guard let limits = camera.info else { return }
+    let config = LightController.Config(
+      brightness: s.autoBrightness,
+      maxExposureMicros: s.autoMaxExposureMicros,
+      maxISO: s.autoMaxISO,
+      minRestPeak: s.autoMinRestPeak
+    )
+    let light = lightController.isRunning
+      ? lightController.update(time: time, brightness: brightness, restPeak: currentRestPeak(at: time), paused: paused, config: config, limits: limits)
+      : lightController.start(from: s.manualLight, config: config, limits: limits, time: time)
+    if let light {
+      camera.setAutoLight(light)
+    }
+  }
+
+  private func currentRestPeak(at time: Double) -> Double? {
+    time - restPeakTime < 1 ? restPeak : nil
   }
 
   /// With the palm still, twisting the phone moves the camera only because it sits off the pivot.
@@ -521,6 +576,9 @@ final class MouseEngine {
     snapshot.state = state
     snapshot.peak = peak
     snapshot.brightness = frame.brightness
+    snapshot.restPeak = currentRestPeak(at: lastPresentationTime)
+    snapshot.light = lightController.light ?? s.manualLight
+    snapshot.autoLight = lightController.isRunning
     snapshot.sharpness = frame.sharpness
     snapshot.referenceSharpness = liftDetector.referenceSharpness
     snapshot.height = liftDetector.height

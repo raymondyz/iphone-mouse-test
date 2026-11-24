@@ -81,19 +81,6 @@ struct SettingsView: View {
           Text(cameraSummary)
             .font(.footnote)
             .foregroundStyle(.secondary)
-          SliderRow(
-            title: "Exposure",
-            value: $model.settings.exposureMicros,
-            range: exposureRange,
-            logScale: true
-          ) { "\(Int($0.rounded())) µs" }
-          SliderRow(
-            title: "ISO",
-            value: $model.settings.iso,
-            range: isoRange,
-            logScale: true
-          ) { "\(Int($0.rounded()))" }
-          SliderRow(title: "Torch", value: $model.settings.torchLevel, range: 0...1) { String(format: "%.2f", $0) }
           Toggle("Manual focus", isOn: $model.settings.manualFocus)
           if model.settings.manualFocus {
             SliderRow(title: "Lens position", value: $model.settings.lensPosition, range: 0...1) { String(format: "%.3f", $0) }
@@ -101,6 +88,47 @@ struct SettingsView: View {
             Button("Refocus") { model.engine.refocus() }
           }
           Button("Lock focus where it is now") { model.useCurrentLensPosition() }
+        }
+
+        Section {
+          Toggle("Auto light", isOn: $model.settings.autoLight)
+          if model.settings.autoLight {
+            Text(lightSummary)
+              .font(.footnote.monospacedDigit())
+              .foregroundStyle(.secondary)
+            SliderRow(title: "Target brightness", value: $model.settings.autoBrightness, range: 30...200) { "\(Int($0.rounded())) / 255" }
+            SliderRow(
+              title: "Max exposure",
+              value: $model.settings.autoMaxExposureMicros,
+              range: exposureRange,
+              logScale: true
+            ) { "\(Int($0.rounded())) µs" }
+            SliderRow(
+              title: "Max ISO",
+              value: $model.settings.autoMaxISO,
+              range: isoRange,
+              logScale: true
+            ) { "\(Int($0.rounded()))" }
+            SliderRow(title: "Min peak at rest", value: $model.settings.autoMinRestPeak, range: 0.3...0.95) { String(format: "%.2f", $0) }
+          } else {
+            SliderRow(
+              title: "Exposure",
+              value: $model.settings.exposureMicros,
+              range: exposureRange,
+              logScale: true
+            ) { "\(Int($0.rounded())) µs" }
+            SliderRow(
+              title: "ISO",
+              value: $model.settings.iso,
+              range: isoRange,
+              logScale: true
+            ) { "\(Int($0.rounded()))" }
+            SliderRow(title: "Torch", value: $model.settings.torchLevel, range: 0...1) { String(format: "%.2f", $0) }
+          }
+        } header: {
+          Text("Light")
+        } footer: {
+          Text("The torch is most of the camera's power draw and heat. Auto light keeps the image at the target brightness with as little torch as it can: it lengthens the exposure up to Max exposure and raises the ISO up to Max ISO before it turns the torch up, and turns the torch down first when there's light to spare. Higher ISO is noisier, so if the tracker's match with the phone at rest (the readout's rest value) drops below Min peak at rest, it swaps some ISO for torch. Raise Min peak at rest if tracking gets worse with auto light on; lower Max exposure if fast moves blur. Auto light starts from the manual settings and leaves them as they were.")
         }
 
         Section {
@@ -232,6 +260,13 @@ struct SettingsView: View {
       parts.append("no torch")
     }
     return parts.joined(separator: ", ")
+  }
+
+  private var lightSummary: String {
+    let snapshot = model.snapshot
+    let light = snapshot.light
+    let rest = snapshot.restPeak.map { String(format: "%.2f", $0) } ?? "–"
+    return "Now: torch \(String(format: "%.2f", light.torchLevel)), ISO \(Int(light.iso.rounded())), \(Int(light.exposureMicros.rounded())) µs, brightness \(Int(snapshot.brightness)), rest peak \(rest)"
   }
 
   private var exposureRange: ClosedRange<Double> {

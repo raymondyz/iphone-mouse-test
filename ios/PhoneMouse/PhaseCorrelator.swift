@@ -37,6 +37,7 @@ final class PhaseCorrelator {
   private let magnitude: UnsafeMutablePointer<Float>
   private let weight: UnsafeMutablePointer<Float>
   private let weightSum: Float
+  private let sigma: Float
 
   /// - Parameters:
   ///   - sigma: width of the correlation peak in pixels. 1.0 tested best: narrower brings back
@@ -78,6 +79,7 @@ final class PhaseCorrelator {
 
     self.weight = weight
     self.weightSum = weightSum
+    self.sigma = sigma
     self.n = n
     self.count = count
     self.log2n = log2n
@@ -140,6 +142,14 @@ final class PhaseCorrelator {
 
     // A perfect whole-pixel match sums every weight at the peak.
     return Result(dx: dx, dy: dy, peak: maxValue / weightSum)
+  }
+
+  /// The peak's height as if the shift were a whole number of pixels. The peak is a Gaussian
+  /// blob, so a shift that falls between pixels reads up to a fifth lower at its highest sample.
+  func wholePixelPeak(_ result: Result) -> Float {
+    let fx = result.dx - result.dx.rounded()
+    let fy = result.dy - result.dy.rounded()
+    return min(result.peak * exp((fx * fx + fy * fy) / (2 * sigma * sigma)), 1)
   }
 
   /// Spectrum of the image from the last `correlate` call, windowed, in FFT bin order (row-major,

@@ -64,6 +64,17 @@ struct Settings: Codable, Equatable {
   var torchLevel = 1.0
   var manualFocus = false
   var lensPosition = 0.5
+  /// Set exposure, ISO and torch automatically, with as little torch as it can (LightController).
+  /// The three settings above are then only where it starts.
+  var autoLight = false
+  /// Mean image brightness auto light aims for, 0 to 255.
+  var autoBrightness = 100.0
+  /// Longest exposure auto light uses, µs. Longer needs less torch but blurs fast moves.
+  var autoMaxExposureMicros = 1000.0
+  /// Highest ISO auto light uses before turning the torch up, unless the torch is already full.
+  var autoMaxISO = 1600.0
+  /// If the tracker's match with the phone at rest falls below this, auto light trades ISO for torch.
+  var autoMinRestPeak = 0.6
 
   // Tracking
   /// Share of the frame's short side that the tracker looks at.
@@ -155,22 +166,23 @@ struct Settings: Codable, Equatable {
       UserDefaults.standard.set(data, forKey: Settings.key)
     }
   }
+
+  var manualLight: CameraLight {
+    CameraLight(exposureMicros: exposureMicros, iso: iso, torchLevel: torchLevel)
+  }
 }
 
 /// The subset of settings the camera cares about, so other changes don't touch the device.
 struct CameraParams: Equatable {
   var camera: CameraChoice
-  var exposureMicros: Double
-  var iso: Double
-  var torchLevel: Double
+  /// Nil when auto light sets it.
+  var light: CameraLight?
   var manualFocus: Bool
   var lensPosition: Double
 
   init(_ settings: Settings) {
     camera = settings.camera
-    exposureMicros = settings.exposureMicros
-    iso = settings.iso
-    torchLevel = settings.torchLevel
+    light = settings.autoLight ? nil : settings.manualLight
     manualFocus = settings.manualFocus
     lensPosition = settings.lensPosition
   }

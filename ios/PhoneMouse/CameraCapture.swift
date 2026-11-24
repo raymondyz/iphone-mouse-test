@@ -14,6 +14,14 @@ struct CameraInfo {
   var minFocusMillimeters = -1
 }
 
+/// Everything that sets how bright the image is.
+struct CameraLight: Equatable {
+  var exposureMicros: Double
+  var iso: Double
+  /// 0 is off.
+  var torchLevel: Double
+}
+
 /// Runs the back camera at its highest frame rate with focus, exposure and torch under manual control.
 final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
   /// Called on the frame queue for every frame.
@@ -30,8 +38,15 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
   private let frameQueue = DispatchQueue(label: "camera.frames", qos: .userInteractive)
   private let deviceLock = NSLock()
   private var device: AVCaptureDevice?
+  /// Guarded by `deviceLock`.
+  private var currentInfo: CameraInfo?
   private var configuredChoice: CameraChoice?
   private var applied: CameraParams?
+  /// The last light from auto light, used while `applied` leaves the light to it.
+  private var autoLight: CameraLight?
+  /// What the device was last set to, so unchanged values aren't sent again.
+  private var deviceLight: CameraLight?
+  private var torchWarned = false
   private var frameDuration = 1.0 / 30
 
   override init() {
@@ -55,9 +70,32 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     return device?.lensPosition ?? 0
   }
 
+  /// The current camera's format limits, or nil before it's set up. Safe from any thread.
+  var info: CameraInfo? {
+    deviceLock.lock()
+    defer { deviceLock.unlock() }
+    return currentInfo
+  }
+
   func apply(_ params: CameraParams) {
     sessionQueue.async { [weak self] in
       self?.applyOnQueue(params)
+    }
+  }
+
+  /// From auto light. Ignored while the applied params set the light by hand.
+  func setAutoLight(_ light: CameraLight) {
+    sessionQueue.async { [weak self] in
+      guard let self else { return }
+      self.autoLight = light
+      guard let params = self.applied, params.light == nil, let device = self.currentDevice() else { return }
+      do {
+        try device.lockForConfiguration()
+        self.setLight(device, light, force: false)
+        device.unlockForConfiguration()
+      } catch {
+        self.onError?("Couldn't set the camera's light: \(error.localizedDescription)")
+      }
     }
   }
 
@@ -89,8 +127,11 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     do {
       try device.lockForConfiguration()
-      setExposure(device, params)
-      setTorch(device, params)
+      // With auto light, leave the light as it is: auto light sends its own. A new device starts
+      // from auto light's last.
+      if let light = params.light ?? (freshDevice ? autoLight : nil) {
+        setLight(device, light, force: freshDevice)
+      }
       if params.manualFocus {
         if device.isLockingFocusWithCustomLensPositionSupported {
           device.setFocusModeLocked(lensPosition: Float(min(max(params.lensPosition, 0), 1)), completionHandler: nil)
@@ -178,12 +219,8 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     frameDuration = range.minFrameDuration.seconds
-    deviceLock.lock()
-    self.device = device
-    deviceLock.unlock()
-
     let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-    onInfo?(CameraInfo(
+    let info = CameraInfo(
       name: device.localizedName,
       width: Int(dimensions.width),
       height: Int(dimensions.height),
@@ -194,7 +231,13 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
       maxISO: Double(format.maxISO),
       hasTorch: device.hasTorch,
       minFocusMillimeters: device.minimumFocusDistance
-    ))
+    )
+    deviceLock.lock()
+    self.device = device
+    currentInfo = info
+    deviceLock.unlock()
+    deviceLight = nil
+    onInfo?(info)
   }
 
   /// Highest frame rate first, then widest field of view, then full-range pixels, then fewest pixels.
@@ -220,13 +263,26 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
   // MARK: - Device settings (call with the device locked)
 
-  private func setExposure(_ device: AVCaptureDevice, _ params: CameraParams) {
+  /// Only sends what changed since last time, unless `force`.
+  private func setLight(_ device: AVCaptureDevice, _ light: CameraLight, force: Bool) {
+    let previous = force ? nil : deviceLight
+    if previous?.exposureMicros != light.exposureMicros || previous?.iso != light.iso {
+      setExposure(device, light)
+    }
+    // Also retry a torch that should be on but isn't, as after the phone cooled down.
+    if previous?.torchLevel != light.torchLevel || (light.torchLevel >= 0.01 && !device.isTorchActive) {
+      setTorch(device, light)
+    }
+    deviceLight = light
+  }
+
+  private func setExposure(_ device: AVCaptureDevice, _ light: CameraLight) {
     guard device.isExposureModeSupported(.custom) else { return }
     let format = device.activeFormat
     let shortest = format.minExposureDuration.seconds
     let longest = min(format.maxExposureDuration.seconds, frameDuration)
-    let seconds = min(max(params.exposureMicros / 1e6, shortest), longest)
-    let iso = Float(min(max(params.iso, Double(format.minISO)), Double(format.maxISO)))
+    let seconds = min(max(light.exposureMicros / 1e6, shortest), longest)
+    let iso = Float(min(max(light.iso, Double(format.minISO)), Double(format.maxISO)))
     device.setExposureModeCustom(
       duration: CMTime(seconds: seconds, preferredTimescale: 1_000_000_000),
       iso: iso,
@@ -234,20 +290,25 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     )
   }
 
-  private func setTorch(_ device: AVCaptureDevice, _ params: CameraParams) {
+  private func setTorch(_ device: AVCaptureDevice, _ light: CameraLight) {
     guard device.hasTorch else { return }
-    if params.torchLevel < 0.01 {
+    if light.torchLevel < 0.01 {
       if device.isTorchModeSupported(.off) {
         device.torchMode = .off
       }
       return
     }
     guard device.isTorchAvailable else {
-      onError?("Torch unavailable (the phone may be too hot).")
+      // Auto light sets the torch often; say so once.
+      if !torchWarned {
+        torchWarned = true
+        onError?("Torch unavailable (the phone may be too hot).")
+      }
       return
     }
+    torchWarned = false
     do {
-      try device.setTorchModeOn(level: min(Float(params.torchLevel), AVCaptureDevice.maxAvailableTorchLevel))
+      try device.setTorchModeOn(level: min(Float(light.torchLevel), AVCaptureDevice.maxAvailableTorchLevel))
     } catch {
       onError?("Couldn't turn on the torch: \(error.localizedDescription)")
     }
@@ -264,11 +325,10 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
   /// The session can turn the torch off during an interruption, so set everything again.
   private func reapply() {
-    guard let params = applied, let device = currentDevice() else { return }
+    guard let params = applied, let light = params.light ?? autoLight, let device = currentDevice() else { return }
     do {
       try device.lockForConfiguration()
-      setExposure(device, params)
-      setTorch(device, params)
+      setLight(device, light, force: true)
       device.unlockForConfiguration()
     } catch {
       onError?("Couldn't restore camera settings: \(error.localizedDescription)")

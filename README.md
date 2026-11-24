@@ -78,7 +78,8 @@ The readout, top to bottom:
 | --- | --- |
 | State | `TRACKING`, `LOST` (match too weak), `INERTIAL` (motion sensors supplying the motion), `LIFTED`, `FROZEN` (just after a tap, or while scrolling), `HELD` (the click hold: after a press, until the phone clearly moves), or `IDLE` |
 | fps · dropped · ms | Camera frame rate, frames the camera dropped, tracker time per frame |
-| peak / cutoff | Match strength from 0 to 1, and the cutoff below which motion is ignored |
+| peak, rest, cutoff | Match strength from 0 to 1, the same with the phone at rest (`–` if it hasn't been at rest lately), and the cutoff below which motion is ignored |
+| torch, iso, µs | The torch level, ISO and exposure in use, marked `auto` when Auto light chose them |
 | light, sharp | Brightness, and sharpness / how sharp it was just before the last lift |
 | height | Camera height above the desk / lift-off distance, then the motion sensors' and the camera's own estimates (`–` when the camera can't measure), in mm |
 | lens · heat | Focus lens position, and the phone's thermal state |
@@ -89,7 +90,7 @@ The readout, top to bottom:
 First things to set, following step 2 of the prototype plan:
 
 1. **Focus:** with the phone on its sled, tap Refocus. If autofocus struggles that close, turn on Manual focus and drag the lens position until the tracker view looks sharpest.
-2. **Exposure and ISO:** keep exposure short (start at 500 µs) and raise ISO until the tracker view is clearly visible without blowing out.
+2. **Exposure and ISO:** keep exposure short (start at 500 µs) and raise ISO until the tracker view is clearly visible without blowing out. Once tracking works, turn on Auto light in Settings › Light to save battery and heat: it finds the dimmest torch that still gives a clean image. Set Target brightness to about the `light` value you had when tracking felt good.
 3. **Direction:** slide the phone right. If the dot doesn't go right, use Swap axes, Invert X and Invert Y until it follows your hand.
 4. **Lift:** set Lens height in Settings › Lift to roughly the lens's distance from the desk. Lift the phone slowly and watch the height line: `cam` should climb by about as much as the phone rises. If quick lifts show `cam` consistently above or below `imu`, adjust Lens height until they agree. Then set Lift-off distance by feel (2 mm to start). If it lands late, lower Landing sharpness.
 5. **Gain:** set by feel once the cursor moves.
@@ -118,6 +119,8 @@ The gyro powers rotation compensation. The camera sits in a corner of the phone,
 - **Motion sensors:** upward acceleration, added up twice. Sure about quick lifts and the bump of setting the phone down, but blind to slow lifts, and it drifts after a second or so in the air.
 
 Near the desk the camera has the final say whenever it can measure, since sliding jiggle doesn't fool it; the motion sensors decide when it can't, as on glass. The phone counts as lifted once the height passes the lift-off distance. It's down again once the height is back under half that and the image is about as sharp as it was just before the lift: the lens is focused for the desk, so being in focus means being back on it. In simulation, with sensor noise, quick lifts registered within a frame or two of crossing the distance, and landings came within 20 ms of touchdown. The weak spot is hard sliding jiggle on a surface the camera can't see, which can occasionally look like a lift.
+
+**Auto light.** The torch is most of the camera's power draw and heat, while exposure and ISO cost nothing. [LightController](ios/PhoneMouse/LightController.swift) keeps the image at the target brightness by lengthening the exposure first (up to Max exposure, past which fast moves blur), then raising the ISO (up to Max ISO), and only then turning the torch up. With light to spare, the torch comes down first, and while the brightness is right it keeps swapping torch for exposure and ISO, so room light takes over when there's enough. Higher ISO is noisier, so it also watches the tracker's match with the phone at rest, when only noise and flicker from room lights can spoil it. If that drops below Min peak at rest, it lowers its ISO ceiling and lets the torch make up the difference. It holds still while the phone is lifted. If the torch is out because the phone is hot, it goes past Max ISO rather than leave the image dark. In simulation, a dark room settled at torch 0.10 instead of 1.0 within about 3 s, and room light switching on or off was handled within about 0.6 s. Its weak spot is room light suddenly switching on, which can leave the image overexposed for about half a second while it turns the torch down before the ISO.
 
 **Bluetooth.** [BluetoothMouse](ios/PhoneMouse/BluetoothMouse.swift) publishes a standard HID-over-GATT mouse, writing every UUID in long 128-bit form to get past iOS's block on the HID service. Its layout follows darwin-bt-remote. Each report is 6 bytes: three buttons, 16-bit X and Y, and a wheel. Motion and scroll notches are added up and sent at most once per report interval (8 ms by default, in Settings › Connection), so reports never queue up and add lag. Button changes go out at once, each in its own report, so a quick tap can't be merged away.
 
