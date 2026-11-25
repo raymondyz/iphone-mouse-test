@@ -12,8 +12,13 @@ import Foundation
 /// Near the desk the camera has the final say whenever it can measure, since it isn't fooled by
 /// the jiggle of sliding; the motion sensors decide when it can't. The phone counts as lifted
 /// once the camera rose past the lift-off distance. It counts as down again once the height is
-/// back under half that and the image is back in focus, compared with how sharp it was just
-/// before the lift. Call only from the camera's frame queue.
+/// back under half that and the image is back in focus (FocusMeter), compared with how sharp it
+/// was just before the lift.
+///
+/// Focus can't rely on the image going dark in the air: under room light with a dim torch, a
+/// lifted camera still sees a bright, blurred view it can track. That's why focus comes from
+/// fine detail that repeats from frame to frame, which neither the blurred view nor noise has.
+/// Call only from the camera's frame queue.
 final class LiftDetector {
   struct Config {
     /// Height that counts as lifted, mm.
@@ -30,7 +35,13 @@ final class LiftDetector {
     var dt: Double
     /// The tracker matched this frame against the last one.
     var trackable: Bool
+    /// From FocusMeter: fine detail shared with the last frame, over brightness.
     var sharpness: Float
+    /// From FocusMeter: the shared detail's share of all fine detail, 0 to 1.
+    var focusMatch: Float
+    /// Moving slowly enough that motion blur doesn't spoil the sharpness. The pre-lift reference
+    /// only comes from such frames, so a quick slide just before a lift can't lower the bar.
+    var steady: Bool
     /// From ScaleEstimator: change in log distance since the last frame, nil if unknown.
     var scaleStep: Double?
     /// Just after a tap: the touch's jolt isn't a lift.
@@ -45,6 +56,8 @@ final class LiftDetector {
   private(set) var cameraHeight: Double?
   /// How sharp the image was on the desk just before the lift.
   private(set) var referenceSharpness: Float = 0
+  /// FocusMeter's match on the desk just before the lift.
+  private(set) var referenceMatch: Float = 0
 
   private static let quietAccel = 0.12
   private static let quietRotation = 0.2
@@ -67,6 +80,13 @@ final class LiftDetector {
   private static let risingSpeed = 0.03
   /// Ultra-wide focal length, mm. Image size goes as 1 / (distance - focal length).
   private static let focalLength = 2.0
+  /// Below this match on the desk, noise swamps the fine detail at full resolution, so focus
+  /// can't tell the desk from the air: landing then goes by height alone. In simulation, with
+  /// at least this much, the image 30 cm up never read over 0.4 of the desk's sharpness.
+  static let minFocusMatch: Float = 0.3
+  /// In focus this long counts as down, whatever the heights say, s. A slow lift passes through
+  /// the mm or two where the desk is still in focus faster than this.
+  private static let focusAloneTime = 0.5
 
   private var lastTime = 0.0
   private var bias = 0.0
@@ -86,6 +106,10 @@ final class LiftDetector {
   private var risingFrames = 0
   private var landingFrames = 0
   private var focusFrames = 0
+  private var fullFocusFrames = 0
+  private var focusTime = 0.0
+  /// The camera couldn't measure at some point since take-off, so its height may be off.
+  private var cameraLostInAir = false
   private var trackingShare = 0.0
   private var needsCamera = false
 
@@ -115,16 +139,31 @@ final class LiftDetector {
     if lifted {
       airTime += frame.dt
       height = max(imuHeight, cameraHeight ?? -.infinity)
-      let low = height < lift / 2
-      let inFocus = frame.trackable && frame.sharpness >= Float(config.landingSharpness) * referenceSharpness
+      if cameraLog == nil {
+        cameraLostInAir = true
+      }
+      // While the camera has tracked the whole lift, its height is the one to go by: the motion
+      // sensors drift in the air.
+      let low = (cameraLostInAir ? height : cameraHeight ?? height) < lift / 2
+      let landing = Float(config.landingSharpness)
+      let share = frame.trackable && referenceSharpness > 0 ? frame.sharpness / referenceSharpness : 0
       stillTime = quietCount >= Self.stationarySamples ? stillTime + frame.dt : 0
-      focusFrames = inFocus ? focusFrames + 1 : 0
+      focusFrames = share >= landing ? focusFrames + 1 : 0
+      // A few mm up, the desk is still nearly in focus. Without the heights to back it up, focus
+      // has to be all the way back.
+      fullFocusFrames = share >= (1 + landing) / 2 ? fullFocusFrames + 1 : 0
+      focusTime = focusFrames > 0 ? focusTime + frame.dt : 0
       let down: Bool
       if needsCamera {
-        // Back in focus means back at the height the lens is focused for, even if the heights
-        // drifted while the phone was up: quickly if they agree, a moment later if not. If it
-        // never comes back into focus (a smoother patch, say), low and still for a while will do.
-        down = (focusFrames >= 2 && (low || stillTime > 0.05)) || focusFrames >= 4 || (low && stillTime > 0.5)
+        // Back in focus means back at the height the lens is focused for. Focus can't tell the
+        // desk from a mm or two above it, though, so it decides alone only when the heights may
+        // have drifted, because the camera lost track in the air, or once it has held for a
+        // while. If it never comes back into focus (a smoother patch, say), low and still for a
+        // while will do.
+        down = (focusFrames >= 2 && low)
+          || (cameraLostInAir && fullFocusFrames >= 2 && (stillTime > 0.05 || fullFocusFrames >= 4))
+          || focusTime >= Self.focusAloneTime
+          || (low && stillTime > 0.5)
       } else {
         down = low
       }
@@ -141,10 +180,10 @@ final class LiftDetector {
       risingFrames = !frame.frozen && (cameraRising || sensorsRising) ? risingFrames + 1 : 0
       let blend = min(frame.dt / 0.3, 1)
       trackingShare += ((frame.trackable ? 1 : 0) - trackingShare) * blend
-      if frame.trackable && !frame.frozen && height < lift / 4 {
-        referenceSharpness = referenceSharpness == 0
-          ? frame.sharpness
-          : referenceSharpness + (frame.sharpness - referenceSharpness) * Float(blend)
+      if frame.trackable && frame.steady && !frame.frozen && height < lift / 4 {
+        let first = referenceSharpness == 0
+        referenceSharpness = first ? frame.sharpness : referenceSharpness + (frame.sharpness - referenceSharpness) * Float(blend)
+        referenceMatch = first ? frame.focusMatch : referenceMatch + (frame.focusMatch - referenceMatch) * Float(blend)
       }
       if risingFrames >= Self.confirmFrames {
         takeOff(config)
@@ -159,8 +198,12 @@ final class LiftDetector {
     stillTime = 0
     landingFrames = 0
     focusFrames = 0
-    // Only wait for the image to come back into focus if the camera could see this surface.
-    needsCamera = config.useCamera && trackingShare > 0.5 && referenceSharpness > 0
+    fullFocusFrames = 0
+    focusTime = 0
+    cameraLostInAir = cameraLog == nil
+    // Only wait for the image to come back into focus if the camera could see this surface, and
+    // its fine detail well enough to tell when it's in focus.
+    needsCamera = config.useCamera && trackingShare > 0.5 && referenceSharpness > 0 && referenceMatch >= Self.minFocusMatch
     // Carry on from the unfaded sum. The camera sees slow lifts the motion sensors miss, so
     // start from whichever is higher.
     velocity = max(velocity, excursionVelocity)

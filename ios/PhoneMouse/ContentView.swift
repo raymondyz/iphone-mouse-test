@@ -194,6 +194,7 @@ private struct StatsPanel: View {
       line("peak \(format(Double(snapshot.peak)))  rest \(snapshot.restPeak.map { format($0) } ?? "–")  cutoff \(format(model.settings.confidenceThreshold))")
       line("\(snapshot.autoLight ? "auto " : "")torch \(format(snapshot.light.torchLevel)) iso \(Int(snapshot.light.iso.rounded())) \(Int(snapshot.light.exposureMicros.rounded()))µs")
       line("light \(Int(snapshot.brightness))  sharp \(format(Double(snapshot.sharpness), 3)) / \(format(Double(snapshot.referenceSharpness), 3))")
+      line("match \(format(Double(snapshot.focusMatch))) / \(format(Double(snapshot.referenceMatch)))\(snapshot.referenceMatch < LiftDetector.minFocusMatch ? "  lands by height" : "")")
       line("height \(format(snapshot.height, 1))/\(format(model.settings.liftMillimeters, 1))  imu \(format(snapshot.imuHeight, 1))  cam \(snapshot.cameraHeight.map { format($0, 1) } ?? "–") mm")
       line("lens \(format(Double(snapshot.lensPosition)))  \(thermalLabel(snapshot.thermal))")
       line("touches \(touches.active)  palm \(touches.ignored)  cancelled \(touches.cancelled)")

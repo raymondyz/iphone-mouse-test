@@ -171,7 +171,7 @@ struct SettingsView: View {
         } header: {
           Text("Lift")
         } footer: {
-          Text("The phone counts as lifted once the camera rises past the lift-off distance, measured by how much the desk texture shrinks and by the motion sensors, so room light doesn't matter. It's down again once it's back under half that and the image is about as sharp as just before the lift. Lens height is the lens's distance from the desk with the phone resting; it sets the camera's mm scale, so adjust it if the readout's cam height runs higher or lower than imu on quick lifts.")
+          Text("The phone counts as lifted once the camera rises past the lift-off distance, measured by how much the desk texture shrinks and by the motion sensors, so room light doesn't matter. It's down again once it's back under half that and the image is about as sharp as just before the lift. Sharpness counts only fine detail that's still there in the next frame, so noise and the blurred view from up high don't count. Lens height is the lens's distance from the desk with the phone resting; it sets the camera's mm scale, so adjust it if the readout's cam height runs higher or lower than imu on quick lifts.")
         }
 
         Section {

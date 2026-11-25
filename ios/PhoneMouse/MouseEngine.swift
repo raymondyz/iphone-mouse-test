@@ -33,9 +33,13 @@ struct EngineSnapshot {
   /// Exposure, ISO and torch in use, and whether auto light chose them.
   var light = CameraLight(exposureMicros: 0, iso: 0, torchLevel: 0)
   var autoLight = false
+  /// Fine detail shared with the last frame (FocusMeter), and its value on the desk before the
+  /// last lift.
   var sharpness: Float = 0
-  /// How sharp the image was on the desk just before the last lift.
   var referenceSharpness: Float = 0
+  /// FocusMeter's match, and its value on the desk before the last lift.
+  var focusMatch: Float = 0
+  var referenceMatch: Float = 0
   /// Camera height above resting on the desk, mm: the best estimate, then from each source.
   var height = 0.0
   var imuHeight = 0.0
@@ -81,6 +85,7 @@ final class MouseEngine {
   private let correlator = PhaseCorrelator(n: MouseEngine.trackerSize)
   private let scaleEstimator = ScaleEstimator(n: MouseEngine.trackerSize)
   private let liftDetector = LiftDetector()
+  private let focusMeter = FocusMeter(n: FrameSampler.patchSize)
   private let lightController = LightController()
   private let sender = UDPSender()
   private let bluetooth = BluetoothMouse()
@@ -91,6 +96,8 @@ final class MouseEngine {
   private let settleFrameCount = 3
   /// The phone counts as at rest after this many frames in a row of barely moving.
   private let restFrameCount = 4
+  /// Slower than this, in tracker pixels per frame, motion blur barely touches the focus reading.
+  private let steadySpeed: Float = 1.5
 
   // Shared between threads, guarded by `lock`.
   private let lock = NSLock()
@@ -317,12 +324,24 @@ final class MouseEngine {
 
     let threshold = Float(s.confidenceThreshold)
     let trackable = result.map { $0.peak >= threshold } ?? false
+    // How far the image moved since the last frame, in tracker pixels: the keyframe is the last
+    // frame whenever lastOffset is nil.
+    let frameShift = result.map { SIMD2($0.dx, $0.dy) - (lastOffset ?? .zero) } ?? .zero
+    let focus = focusMeter.measure(sampler.patch, shift: frameShift * sampler.scale) ?? FocusMeter.Reading(detail: 0, match: 0)
     let frozen = start - touchTime < s.freezeMillis / 1000
     let samples = motion.drain()
     let lifted = liftDetector.update(
       samples: samples,
       sign: inertial.sign,
-      frame: LiftDetector.Frame(dt: dt, trackable: trackable, sharpness: frame.sharpness, scaleStep: scaleStep, frozen: frozen),
+      frame: LiftDetector.Frame(
+        dt: dt,
+        trackable: trackable,
+        sharpness: focus.detail,
+        focusMatch: focus.match,
+        steady: simd_length(frameShift) < steadySpeed,
+        scaleStep: scaleStep,
+        frozen: frozen
+      ),
       config: LiftDetector.Config(
         liftMillimeters: s.liftMillimeters,
         landingSharpness: s.landingSharpness,
@@ -482,7 +501,7 @@ final class MouseEngine {
     }
 
     processMillis += ((CACurrentMediaTime() - start) * 1000 - processMillis) * 0.05
-    publishIfDue(start, frame: frame, state: state, peak: result?.peak ?? 0, settings: s)
+    publishIfDue(start, frame: frame, focus: focus, state: state, peak: result?.peak ?? 0, settings: s)
   }
 
   private func rekey() {
@@ -565,7 +584,7 @@ final class MouseEngine {
     return MousePacket(buttons: buttons, scroll: scrollTotal, session: session, seq: seq, x: positionX, y: positionY)
   }
 
-  private func publishIfDue(_ now: CFTimeInterval, frame: FrameSampler.Frame, state: TrackState, peak: Float, settings s: Settings) {
+  private func publishIfDue(_ now: CFTimeInterval, frame: FrameSampler.Frame, focus: FocusMeter.Reading, state: TrackState, peak: Float, settings s: Settings) {
     guard now - lastPublish >= 1.0 / 15 else { return }
     lastPublish = now
 
@@ -579,8 +598,10 @@ final class MouseEngine {
     snapshot.restPeak = currentRestPeak(at: lastPresentationTime)
     snapshot.light = lightController.light ?? s.manualLight
     snapshot.autoLight = lightController.isRunning
-    snapshot.sharpness = frame.sharpness
+    snapshot.sharpness = focus.detail
     snapshot.referenceSharpness = liftDetector.referenceSharpness
+    snapshot.focusMatch = focus.match
+    snapshot.referenceMatch = liftDetector.referenceMatch
     snapshot.height = liftDetector.height
     snapshot.imuHeight = liftDetector.imuHeight
     snapshot.cameraHeight = liftDetector.cameraHeight

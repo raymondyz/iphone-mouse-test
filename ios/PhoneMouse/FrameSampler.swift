@@ -3,18 +3,24 @@ import CoreGraphics
 import CoreVideo
 
 /// Turns a camera frame into what the tracker needs: a small square image from the middle of the
-/// frame, its mean brightness, and a sharpness score for lift detection.
+/// frame and its mean brightness, plus a full-resolution patch from the very middle, where a lift's
+/// blur shows (FocusMeter).
 final class FrameSampler {
   struct Frame {
     /// Mean luma of the tracked region, 0 to 255.
     var brightness: Float
-    /// Mean neighbor difference over a full-resolution patch, divided by its mean brightness.
-    var sharpness: Float
   }
+
+  /// Side of the full-resolution patch. Downsampling would hide the blur from a small lift.
+  static let patchSize = 128
 
   let n: Int
   /// The downsampled n×n region as floats, valid until the next `sample` call.
   let image: UnsafeMutablePointer<Float>
+  /// The full-resolution patch as floats, valid until the next `sample` call.
+  let patch: UnsafeMutablePointer<Float>
+  /// Full-resolution pixels per pixel of `image`, as of the last `sample` call.
+  private(set) var scale: Float = 1
 
   private let small: UnsafeMutablePointer<UInt8>
   private var temp: UnsafeMutableRawPointer?
@@ -27,10 +33,14 @@ final class FrameSampler {
     image.initialize(repeating: 0, count: n * n)
     small = UnsafeMutablePointer<UInt8>.allocate(capacity: n * n)
     small.initialize(repeating: 0, count: n * n)
+    let patchCount = Self.patchSize * Self.patchSize
+    patch = UnsafeMutablePointer<Float>.allocate(capacity: patchCount)
+    patch.initialize(repeating: 0, count: patchCount)
   }
 
   deinit {
     image.deallocate()
+    patch.deallocate()
     small.deallocate()
     temp?.deallocate()
   }
@@ -49,7 +59,7 @@ final class FrameSampler {
     let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
     let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
     let shortSide = min(width, height)
-    guard shortSide >= n else { return nil }
+    guard shortSide >= max(n, Self.patchSize) else { return nil }
 
     // Downsample a large centered square so fast moves stay inside it.
     let fraction = min(max(regionFraction, 0.1), 1)
@@ -83,28 +93,17 @@ final class FrameSampler {
     vDSP_vfltu8(small, 1, image, 1, vDSP_Length(n * n))
     var brightness: Float = 0
     vDSP_meanv(image, 1, &brightness, vDSP_Length(n * n))
+    scale = Float(side) / Float(n)
 
-    // Sharpness from a full-resolution patch: downsampling would hide the blur from a small lift.
-    let patch = min(128, side)
-    let px0 = (width - patch) / 2
-    let py0 = (height - patch) / 2
+    let size = Self.patchSize
+    let px0 = (width - size) / 2
+    let py0 = (height - size) / 2
     let pixels = base.assumingMemoryBound(to: UInt8.self)
-    var gradientSum = 0
-    var levelSum = 0
-    for y in py0..<(py0 + patch - 1) {
-      let row = pixels + y * rowBytes
-      let next = row + rowBytes
-      for x in px0..<(px0 + patch - 1) {
-        let center = Int(row[x])
-        gradientSum += abs(Int(row[x + 1]) - center) + abs(Int(next[x]) - center)
-        levelSum += center
-      }
+    for y in 0..<size {
+      vDSP_vfltu8(pixels + (py0 + y) * rowBytes + px0, 1, patch + y * size, 1, vDSP_Length(size))
     }
-    let samples = Double((patch - 1) * (patch - 1))
-    let level = max(Double(levelSum) / samples, 1)
-    let sharpness = Double(gradientSum) / samples / level
 
-    return Frame(brightness: brightness, sharpness: Float(sharpness))
+    return Frame(brightness: brightness)
   }
 
   /// Grayscale image of the last sampled region, in camera orientation.
