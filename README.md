@@ -66,11 +66,11 @@ The Wi-Fi link is also useful for telling problems apart: if the cursor feels wr
 
 Hold the phone face up with its top pointing away from you.
 
-- **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags. After a press, the cursor holds still until the phone clearly moves, and after a click it keeps holding through the double-click time, so the tap's nudge on the phone can't break up a double- or triple-click. Settings › Buttons sets how far (Click hold) and how long (Hold after click).
+- **Top left / top right:** left and right buttons, covering the top half of the screen by default. Holding a zone and moving drags. After a press, the cursor holds still until the phone clearly moves, and after a click it keeps holding through the double-click time, so the tap's nudge on the phone can't break up a double- or triple-click. Settings › Buttons sets how far (Click hold) and how long (Hold after click). For games or drawing, Move while clicking keeps the cursor moving through clicks instead: no hold, and no freeze after a button touch.
 - **Strip between them:** the scroll wheel. Tap it to middle-click, or swipe up and down along it to scroll. The cursor holds still while you scroll, so the swipe's push on the phone doesn't move it.
 - **Everything below:** palm rest. Touches there never click, and neither does any contact bigger than a fingertip, anywhere on the screen. It shows a dot that follows the tracked motion, a readout, and what the tracker sees.
 - **Touch circles:** green touches click, blue ones scroll, gray ones are ignored as palm, and red ones were too big. Settings › Buttons sets the button area, the largest touch that still counts as a finger, and turns the circles off.
-- **Gear:** settings. **Target icon:** recenter the dot. Both sit at the top of the wheel strip.
+- **Gear:** settings. **Target icon:** recenter the dot. **Down-arrow icon:** reset the height, so the phone counts as on the desk right where it is, for when it's stuck `LIFTED` or the height readout has drifted. It also takes the pre-lift sharpness again, in case the old one came from a sharper spot and kept the phone from landing. Any click does the same whenever the phone isn't tracking (`LIFTED`, `LOST`, `IDLE`, or the motion sensors filling in), and still clicks. All three icons sit at the top of the wheel strip.
 
 The readout, top to bottom:
 

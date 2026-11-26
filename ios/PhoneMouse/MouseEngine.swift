@@ -104,7 +104,10 @@ final class MouseEngine {
   private var settings = Settings()
   private var buttons: UInt8 = 0
   /// Last button press or release, or wheel touch. The cursor holds still for `freezeMillis` after it.
+  /// With Move while clicking on, buttons don't count.
   private var lastTouch: CFTimeInterval = 0
+  /// Last touch of any kind. For `freezeMillis` after it, its jolt doesn't count toward a lift.
+  private var lastJolt: CFTimeInterval = 0
   /// Click hold: counts presses, so the frame queue knows to measure from zero again.
   private var holdPress = 0
   /// The click hold lasts until then: for good while a button is down, and a moment after a click.
@@ -118,8 +121,7 @@ final class MouseEngine {
   private var positionX = 0.0
   private var positionY = 0.0
   private var seq: UInt32 = 0
-  private var rotationCalibrationRequested = false
-  private var scaleResetRequested = false
+  private var requests = Requests()
 
   // Main thread only.
   private var cameraAuthorized = false
@@ -148,6 +150,18 @@ final class MouseEngine {
   private var calibration: RotationCalibration?
   private var calibrationMessage: String?
   private var calibrationMessageUntil: CFTimeInterval = 0
+  /// The last frame was on the desk with the camera matching. A click while it isn't resets the
+  /// height.
+  private var wasTracking = false
+
+  /// What the main thread asked for since the last frame.
+  private struct Requests {
+    var calibrateRotation = false
+    var resetScale = false
+    var resetHeight = false
+    /// A button went down.
+    var clicked = false
+  }
 
   private struct RotationCalibration {
     var startsAt: CFTimeInterval
@@ -214,9 +228,13 @@ final class MouseEngine {
     let (packet, transport) = lock.withLock { () -> (MousePacket, Transport) in
       let now = CACurrentMediaTime()
       // Letting go jolts the phone too.
-      lastTouch = now
+      lastJolt = now
+      if !settings.moveWhileClicking {
+        lastTouch = now
+      }
       if down {
         buttons |= bit
+        requests.clicked = true
         holdPress += 1
         holdBroken = false
         holdUntil = .infinity
@@ -244,6 +262,7 @@ final class MouseEngine {
   func scroll(points: Double) {
     let (notches, packet, transport) = lock.withLock { () -> (Int, MousePacket?, Transport) in
       lastTouch = CACurrentMediaTime()
+      lastJolt = lastTouch
       let delta = (settings.invertScroll ? -points : points) / max(settings.scrollPointsPerNotch, 1)
       // Start from zero on a new touch or a change of direction, so turning back takes a whole
       // notch instead of unwinding the leftover, and a trembling finger can't tick back and forth.
@@ -286,12 +305,24 @@ final class MouseEngine {
   /// Two seconds to get ready, then three of twisting the phone around the palm. The result comes
   /// back through `onRotationCalibrated`.
   func startRotationCalibration() {
-    lock.withLock { rotationCalibrationRequested = true }
+    lock.withLock { requests.calibrateRotation = true }
   }
 
   /// Forget the learned camera-to-sensor scale and start again from the default.
   func resetSensorScale() {
-    lock.withLock { scaleResetRequested = true }
+    lock.withLock { requests.resetScale = true }
+  }
+
+  /// Count the phone as on the desk right where it is, at height zero. A click does the same
+  /// whenever the phone isn't tracking.
+  func resetHeight() {
+    lock.withLock {
+      requests.resetHeight = true
+      // The tap jolts the phone: hold the cursor still, as after a click, and don't let the jolt
+      // count toward a lift.
+      lastTouch = CACurrentMediaTime()
+      lastJolt = lastTouch
+    }
   }
 
   private func currentSettings() -> Settings {
@@ -302,15 +333,20 @@ final class MouseEngine {
 
   private func handleFrame(_ pixelBuffer: CVPixelBuffer, _ time: CMTime) {
     let start = CACurrentMediaTime()
-    let (s, touchTime, holding, press, calibrateRotation, resetScale) = lock.withLock {
-      () -> (Settings, CFTimeInterval, Bool, Int, Bool, Bool) in
-      let requests = (rotationCalibrationRequested, scaleResetRequested)
-      rotationCalibrationRequested = false
-      scaleResetRequested = false
-      return (settings, lastTouch, !holdBroken && start < holdUntil, holdPress, requests.0, requests.1)
+    let (s, touchTime, joltTime, holding, press, requests) = lock.withLock {
+      () -> (Settings, CFTimeInterval, CFTimeInterval, Bool, Int, Requests) in
+      let requests = self.requests
+      self.requests = Requests()
+      let holding = !settings.moveWhileClicking && !holdBroken && start < holdUntil
+      return (settings, lastTouch, lastJolt, holding, holdPress, requests)
     }
-    if resetScale {
+    if requests.resetScale {
       inertial.resetScale()
+    }
+    // A click while the phone isn't tracking, stuck lifted say, puts it back on the desk where it
+    // is. The click itself still goes through.
+    if requests.resetHeight || (requests.clicked && !wasTracking) {
+      liftDetector.resetHeight()
     }
 
     guard let frame = sampler.sample(pixelBuffer, regionFraction: s.regionFraction) else { return }
@@ -329,6 +365,8 @@ final class MouseEngine {
     let frameShift = result.map { SIMD2($0.dx, $0.dy) - (lastOffset ?? .zero) } ?? .zero
     let focus = focusMeter.measure(sampler.patch, shift: frameShift * sampler.scale) ?? FocusMeter.Reading(detail: 0, match: 0)
     let frozen = start - touchTime < s.freezeMillis / 1000
+    // With Move while clicking on, a click doesn't freeze the cursor, but its jolt still isn't a lift.
+    let jolted = start - joltTime < s.freezeMillis / 1000
     let samples = motion.drain()
     let lifted = liftDetector.update(
       samples: samples,
@@ -340,7 +378,7 @@ final class MouseEngine {
         focusMatch: focus.match,
         steady: simd_length(frameShift) < steadySpeed,
         scaleStep: scaleStep,
-        frozen: frozen
+        frozen: jolted
       ),
       config: LiftDetector.Config(
         liftMillimeters: s.liftMillimeters,
@@ -349,6 +387,7 @@ final class MouseEngine {
         useCamera: s.motionSource != .sensors
       )
     )
+    wasTracking = !lifted && trackable
 
     var state: TrackState
     var moveX: Float = 0
@@ -433,7 +472,7 @@ final class MouseEngine {
     let sensorStep = inertial.process(samples, role: role)
     var cameraStep = SIMD2(cursorX, cursorY)
     let yaw = inertial.yawChange(from: seconds - dt, to: seconds)
-    updateRotationCalibration(now: start, yaw: yaw, step: cameraStep, tracking: state == .tracking, requested: calibrateRotation)
+    updateRotationCalibration(now: start, yaw: yaw, step: cameraStep, tracking: state == .tracking, requested: requests.calibrateRotation)
     // Below about 3°/s, gyro noise would only add creep.
     if s.rotationCompensation && s.rotationCalibrated && state == .tracking && abs(yaw) / dt > 0.05 {
       cameraStep -= yaw * SIMD2(s.rotationVectorX, s.rotationVectorY)

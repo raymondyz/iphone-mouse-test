@@ -192,6 +192,17 @@ final class LiftDetector {
     return lifted
   }
 
+  /// Counts the phone as down right where it is, at height zero: for when a landing was missed or
+  /// the heights drifted. The pre-lift sharpness starts over from the next steady frames too, in
+  /// case it came from a sharper spot than this one and that's what kept the phone from landing.
+  func resetHeight() {
+    land()
+    velocity = 0
+    excursionVelocity = 0
+    referenceSharpness = 0
+    referenceMatch = 0
+  }
+
   private func takeOff(_ config: Config) {
     lifted = true
     airTime = 0

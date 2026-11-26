@@ -4,9 +4,10 @@ enum Layout {
   static let iconSize: CGFloat = 40
   static let iconSpacing: CGFloat = 20
   static let iconsTop: CGFloat = 16
-  /// The settings and recenter icons sit at the top of the strip between L and R; the scroll
-  /// wheel fills the rest of it.
-  static let wheelTop = iconsTop + iconSize * 2 + iconSpacing + 8
+  static let iconCount: CGFloat = 3
+  /// The settings, recenter and reset-height icons sit at the top of the strip between L and R,
+  /// out of the palm's way; the scroll wheel fills the rest of it.
+  static let wheelTop = iconsTop + iconSize * iconCount + iconSpacing * (iconCount - 1) + 8
 }
 
 struct ContentView: View {
@@ -47,6 +48,7 @@ struct ContentView: View {
         VStack(spacing: Layout.iconSpacing) {
           IconButton(systemName: "gearshape") { showSettings = true }
           IconButton(systemName: "scope") { model.resetTrail() }
+          IconButton(systemName: "arrow.down.to.line") { model.resetHeight() }
         }
         .frame(width: wheelWidth)
         .padding(.top, Layout.iconsTop)

@@ -91,6 +91,12 @@ final class AppModel: ObservableObject {
     trail = []
   }
 
+  /// Count the phone as on the desk where it is now, for when it's stuck lifted or the height
+  /// readout has drifted.
+  func resetHeight() {
+    engine.resetHeight()
+  }
+
   func useCurrentLensPosition() {
     settings.lensPosition = Double(snapshot.lensPosition)
     settings.manualFocus = true

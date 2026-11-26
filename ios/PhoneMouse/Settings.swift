@@ -108,6 +108,9 @@ struct Settings: Codable, Equatable {
   var clickHoldPixels = 3.0
   /// After a click, the hold lasts this long. Match it to the computer's double-click speed.
   var clickHoldMillis = 500.0
+  /// The cursor keeps moving through button presses: no click hold, and no freeze after touch for
+  /// the buttons. For games and drawing, at the cost of the tap's nudge reaching the cursor.
+  var moveWhileClicking = false
 
   // Scroll wheel
   /// Width of the wheel strip between L and R, as a share of screen width.
